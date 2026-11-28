@@ -1,3 +1,4 @@
+import { QuietAction, FilterChip } from './ShowlyVisual';
 import { MediaDetail } from '../data/TraktDetails';
 import { CollectionSpoilers, defaultCollectionSpoilers, collectionSpoilerText } from '../model/CollectionViewOwner';
 @Component
@@ -16,7 +17,6 @@ export struct DetailSummarySection{
     Column(){
       if(this.summary){
         Column({space:6}){
-          Text('影视资料').fontSize(19).fontWeight(FontWeight.Medium).width('100%')
           if(this.summary.collection?.release){Text('日期：'+this.summary.collection?.release).fontSize(13).width('100%')}
           if(this.summary.collection?.network){Text('电视网：'+this.summary.collection?.network).fontSize(13).width('100%')}
           if(this.summary.genres){Text(this.summary.genres).fontSize(13).width('100%')}
@@ -28,13 +28,13 @@ export struct DetailSummarySection{
           if(this.summary.votes!==undefined){Text('评分人数：'+this.summary.votes).fontSize(12).width('100%')}
           Text('剧情简介').fontSize(19).fontWeight(FontWeight.Medium).width('100%')
           Text(collectionSpoilerText(this.overview||'暂无简介',this.spoilers.description,this.descriptionRevealed)).fontSize(15).width('100%').onClick(()=>{this.onReveal('description');})
-          if(this.chinese){Button('重试中文资料').fontSize(12).onClick(()=>{this.onTranslate();})}
-          Row({space:4}){
-            Button(this.spoilers.description?'简介隐藏':'简介显示').fontSize(11).layoutWeight(1).onClick(()=>{this.onToggle('description');})
-            Button(this.spoilers.rating?'评分隐藏':'评分显示').fontSize(11).layoutWeight(1).onClick(()=>{this.onToggle('rating');})
-            Button(this.spoilers.reveal?'允许揭示':'禁止揭示').fontSize(11).layoutWeight(1).onClick(()=>{this.onToggle('reveal');})
+          if(this.chinese){QuietAction({label:'重试中文资料',onTap:()=>{this.onTranslate();}})}
+          Flex({wrap:FlexWrap.Wrap}){
+            FilterChip({label:'隐藏简介',selected:this.spoilers.description,onSelect:()=>{this.onToggle('description');}})
+            FilterChip({label:'隐藏评分',selected:this.spoilers.rating,onSelect:()=>{this.onToggle('rating');}})
+            FilterChip({label:'点击揭示',selected:this.spoilers.reveal,onSelect:()=>{this.onToggle('reveal');}})
           }.width('100%')
-        }.width('100%').padding(10).backgroundColor($r('app.color.showly_surface')).borderRadius(10)
+        }.width('100%')
       }
     }.width('100%')
   }

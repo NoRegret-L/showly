@@ -203,7 +203,7 @@ export struct CustomListsPage{
             Row({space:6}){
               Text(r.name+(r.remote?' · Trakt 只读':'')).layoutWeight(1).fontSize(13)
               Button(this.selectedItem&&this.owner.index.contains(r.id,this.selectedItem.id)?'✓ 已加入':'加入').fontSize(12).height(30)
-                .enabled(!r.remote&&!this.view.busy&&!!this.selectedItem)
+                .enabled(!r.remote&&!this.view.busy&&!!this.selectedItem&&this.writable())
                 .onClick(()=>{const item=this.selectedItem;if(item){this.edit({kind:this.owner.index.contains(r.id,item.id)?'remove':'add',id:r.id,media:item,mediaId:item.id});}})
             }.width('100%')
           },(r:CustomList)=>r.id+':'+this.view.revision)

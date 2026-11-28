@@ -1,4 +1,5 @@
-import { CompactTab, QuietAction, FilterChip, CompactSectionTitle } from './ShowlyVisual';
+import { primaryChromeVisible, detailListCurrent, validSettingsSection } from '../model/ScreenNavigation';
+import { CompactTab, QuietAction, FilterChip, CompactSectionTitle, SettingsEntry } from './ShowlyVisual';
 import { filterDraftToggle, discoverGenreLabel, visualFilterAllowed, visualFilterMatches } from '../model/VisualFilters';
 import { TitleMembershipActions, MediaRecoveryNotice } from './TitleMembershipActions';
 import { readPreparedObservation } from '../data/BackgroundObservation';
@@ -470,6 +471,9 @@ struct Index {
   @State progressFlagScope: string = '';
   @State progressPrefsBusy: boolean = false;
   @State visualFilterKind: string = '';
+  @State settingsSection:string='account';
+  @State detailListsOpen:boolean=false;
+  private detailListsKey:string='';
   private filterScope: string = '';
   @State progressSearchOpen: boolean = false;
   @State progressDaysInput: string = '30';
@@ -746,7 +750,7 @@ struct Index {
       this.reloadProgressFlags();
       this.draftId = this.clientId;
       this.configuring = !this.clientId;
-      if (!this.clientId) { this.tab = 'account'; }
+      if (!this.clientId) { this.settingsSection='account';this.tab = 'account'; }
       this.settingsReady = true;
       if (this.clientId) {
         traktAuth.prepareLocal(this.clientId);
@@ -789,6 +793,7 @@ struct Index {
   }
 
   onPageHide(): void {
+    this.closeDetailLists();
     this.closeVisualFilters();
     this.watchSelection.clear();
     this.pageVisible = false;
@@ -810,6 +815,7 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.closeDetailLists();
     this.closeVisualFilters();
     this.watchSelection.clear();
     if (this.memorySubscribed) { memoryEvents.unsubscribe(this.memoryListener); this.memorySubscribed=false; }
@@ -899,6 +905,7 @@ struct Index {
   // A busy auth/DB/sync operation no longer drops the network-resume event.
   // Coalesce to a single pending event, not a periodic retry loop.
   private onObservationAuthChanged(): void {
+    if(this.detailListsOpen&&!this.detailListsCurrent()){this.closeDetailLists();}
     if(this.visualFilterKind&&!this.visualFilterCurrent()){this.closeVisualFilters();}
     if (this.manualRunning && !this.signedIn) { this.manualSignal.cancel(); }
     if (this.cloud && this.cloudUuid && traktAuth.cachedAccount(this.clientId)===this.cloudUuid) {
@@ -1726,6 +1733,7 @@ struct Index {
     return true;
   }
   private onLibraryInputChanged(): void {
+    if(this.detailListsOpen&&!this.detailListsCurrent()){this.closeDetailLists();}
     if(this.visualFilterKind&&!this.visualFilterCurrent()){this.closeVisualFilters();}
     this.libraryRevision++;this.libraryMemo.clear();
     const pending=this.pendingMediaDelta;this.pendingMediaDelta=undefined;
@@ -2145,6 +2153,7 @@ struct Index {
     return visualFilterMatches(this.visualFilterKind,this.filterScope,this.visualFilterScope(),this.pageVisible,!!this.selectedMedia,this.tab,this.progressMode,this.collectionFilter);
   }
   private onPresentationChanged(): void {
+    if(this.detailListsOpen&&!this.detailListsCurrent()){this.closeDetailLists();}
     if(this.visualFilterKind&&!this.visualFilterCurrent()){this.closeVisualFilters();}
     this.updateCacheLifecycle();
     this.updateSearchContext();
@@ -4236,7 +4245,6 @@ struct Index {
   @Builder
   mediaStateView(item: Media) {
     Column({ space: 8 }) {
-      Text('收藏与观看状态').fontSize(20).fontWeight(FontWeight.Medium).width('100%')
       this.librarySyncNotice()
       if (this.movieUndo?.id === item.id) { this.movieUndoView() }
       TitleMembershipActions({kind:item.kind,watched:!!this.detailLibraryRow(item)?.watched,
@@ -4246,7 +4254,7 @@ struct Index {
         onQueue:()=>{this.changeMediaIntent(item,'watchlist',this.detailLibraryRow(item)?.queued?'no':'yes');}})
       this.showProgressActions(item)
       this.mediaRecoveryView()
-    }.width('100%').padding(10).backgroundColor($r('app.color.showly_surface')).borderRadius(10)
+    }.width('100%')
   }
 
   @Builder mediaRecoveryView(){
@@ -4874,7 +4882,7 @@ struct Index {
       Text(this.mediaMode === 'show' ? '发现剧集' : '发现电影').fontSize(25).fontWeight(FontWeight.Bold).width('100%')
       if (!this.clientId) {
         Text('请先在账户页配置自己的 Trakt Client ID。').fontSize(14)
-        Button('前往账户').onClick(() => { this.tab = 'account'; })
+        Button('前往账户').onClick(() => { this.navigate('account'); })
       } else {
         Row({ space: 6 }) {
           this.discoverModeButton('趋势', 'trending')
@@ -7112,6 +7120,7 @@ struct Index {
     this.loadDetailRating(item); this.loadDetailFanart(item); this.loadDetailSummary(item);
   }
   private closeDetail(preserveRelated:boolean=false): void {
+    this.closeDetailLists();
     this.closeVisualFilters();
     this.gallerySheetOpen=false;
     this.commentSheetOpen=false;
@@ -7142,11 +7151,13 @@ struct Index {
     this.relatedBack.push(this.selectedMedia);let offset=0;try{offset=this.detailScroller.currentOffset().yOffset;}catch(error){}this.relatedOffsets.push(offset);this.openDetail(item);
   }
   private backFromDetail():boolean{
+    if(this.relatedBack.length&&(this.detailUi.summaryBusy||this.localBusy||this.setupBusy)){return true;}
     const previous=this.relatedBack.pop(),offset=this.relatedOffsets.pop()??0;
     if(!previous){return false;}
     this.openDetail(previous).then(()=>{const revision=this.detailRevision;this.getUIContext().postFrameCallback(new RestoreScrollFrame(()=>{if(revision===this.detailRevision&&this.selectedMedia?.id===previous.id){try{this.detailScroller.scrollTo({xOffset:0,yOffset:offset,animation:false});}catch(error){}}}));});return true;
   }
   onBackPress(): boolean {
+    if(this.detailListsOpen){this.closeDetailLists();return true;}
     if(this.visualFilterKind){this.closeVisualFilters();return true;}
     if(this.gallerySheetOpen){this.gallerySheetOpen=false;return true;}
     if(this.commentSheetOpen){this.commentSheetOpen=false;return true;}
@@ -7159,6 +7170,7 @@ struct Index {
       return true;
     }
     if (this.tab === 'cloud') { this.navigate('account'); return true; }
+    if(this.tab==='account'&&this.settingsSection!=='menu'){this.chooseSettingsSection('menu');return true;}
     if (this.tab === 'search' || this.tab === 'account' || this.tab === 'statistics') {
       this.navigate(this.returnTab);
       return true;
@@ -7294,6 +7306,12 @@ struct Index {
     }
   }
 
+  private chooseSettingsSection(section:string):void{
+    if(this.tab!=='account'||!validSettingsSection(section)){return;}
+    this.settingsSection=section;
+    this.getUIContext().postFrameCallback(new RestoreScrollFrame(()=>{if(this.tab==='account'&&this.settingsSection===section){try{this.detailScroller.scrollTo({xOffset:0,yOffset:0,animation:false});}catch(error){}}}));
+  }
+  private openSettingsMenu():void{this.navigate('account');this.chooseSettingsSection('menu');}
   private navigate(value: string): void {
     this.closeVisualFilters();
     if(this.manualRunning&&value!=='cloud'){this.manualSignal.cancel();}
@@ -7306,6 +7324,7 @@ struct Index {
       this.closeVisualFilters();
       if(this.collectionBusy){this.resetCollection();}
     }
+    if(value==='account'){this.settingsSection='account';}
     this.tab = value;
     if (value === 'cloud') { this.advancedSync = false; this.quickSettingsOpen=false; }
     if (value === 'progress') { this.chooseProgressMode(this.progressMode); }
@@ -7339,6 +7358,32 @@ struct Index {
       .onClick(() => { this.navigate(value); })
   }
 
+  private detailListsIdentity(item:Media):string{return JSON.stringify([this.currentProgressScope(),this.currentSearchAccount(),item.id,this.detailRevision]);}
+  private detailListsCurrent():boolean{
+    return detailListCurrent(this.detailListsOpen,this.pageVisible,!!this.selectedMedia,this.detailListsKey,this.selectedMedia?this.detailListsIdentity(this.selectedMedia):'');
+  }
+  private openDetailLists(item:Media):void{
+    if(!this.pageVisible||this.selectedMedia?.id!==item.id||!this.currentProgressScope()||!isTraktMedia(item)){return;}
+    this.detailListsKey=this.detailListsIdentity(item);this.detailListsOpen=true;
+  }
+  private closeDetailLists():void{this.detailListsOpen=false;this.detailListsKey='';}
+  @Builder
+  detailListsLayer(item:Media){
+    Column({space:8}){
+      Row(){QuietAction({label:'返回详情',onTap:()=>{this.closeDetailLists();}});Text('管理自定义列表').fontSize(18).fontWeight(FontWeight.Medium).layoutWeight(1)}.width('100%')
+      if(this.detailListsCurrent()){
+        Scroll(){
+          Column(){
+            ForEach([this.detailListsKey],(_key:string)=>{
+              CustomListsPage({scope:this.currentProgressScope(),client:this.clientId,language:this.presentationLanguage,manage:true,selectedItem:item,
+                writable:()=>this.detailListsCurrent()&&(!this.hasAccount()||!!this.activeCloud()),
+                current:()=>this.detailListsCurrent()&&this.detailListsKey===_key&&this.selectedMedia?.id===item.id})
+            },(key:string)=>key)
+          }.width('100%')
+        }.width('100%').layoutWeight(1)
+      }
+    }.width('100%').height('100%').padding(16).backgroundColor($r('app.color.showly_background'))
+  }
   @Builder
   detailPage(item: Media) {
     Column({space:12}){
@@ -7349,22 +7394,11 @@ struct Index {
       if(isTraktMedia(item)){
         Row({space:6}){QuietAction({label:'海报图库',onTap:()=>{this.openMediaGallery(item,'poster');}});QuietAction({label:'背景图图库',onTap:()=>{this.openMediaGallery(item,'fanart');}});Blank()}.width('100%')
         this.mediaStateView(item)
-        ForEach([JSON.stringify([this.currentProgressScope(),item.id,this.detailRevision])],(_key:string)=>{
-          CustomListsPage({scope:this.currentProgressScope(),client:this.clientId,language:this.presentationLanguage,manage:true,selectedItem:item,writable:()=>!this.hasAccount()||!!this.activeCloud(),
-            current:()=>this.pageVisible&&this.selectedMedia?.id===item.id&&JSON.stringify([this.currentProgressScope(),item.id,this.detailRevision])===_key})
-        },(key:string)=>key)
+        QuietAction({label:'管理自定义列表',available:!!this.currentProgressScope(),onTap:()=>{this.openDetailLists(item);}})
       }
       DetailSummarySection({summary:this.detailUi.summary,kind:item.kind,overview:this.displayOverview(item,this.detailUi.summary?.overview??''),chinese:this.presentationLanguage==='zh',
         spoilers:this.detailUi.spoilers,ratingRevealed:this.detailUi.ratingRevealed,descriptionRevealed:this.detailUi.descriptionRevealed,
         onTranslate:()=>{this.translateDetail(item);},onToggle:(field:string)=>{this.toggleDetailSpoiler(item,field);},onReveal:(field:string)=>{this.revealDetail(field);}})
-      if(item.kind==='show'){this.localEpisodesView(item)}
-      ForEach([JSON.stringify([this.currentSearchAccount(),item.id,this.detailRevision])],(_key:string)=>{
-        if(this.watchOptions.enabled){ForEach([this.watchOptions.region+':'+this.watchCredentialVersion],(_regionKey:string)=>{StreamingSection({item:item,client:this.clientId,region:this.watchOptions.region,version:this.watchCredentialVersion})},(k:string)=>k)}
-        if(item.kind==='movie'){MovieSeriesSection({item:item,client:this.clientId,language:this.presentationLanguage,repository:this.presentation,member:(movie:Media)=>{const r=this.detailLibraryRow(movie);return r?.watched?'已观看':r?.queued?'待看':'未收藏';},onOpen:(movie:Media)=>{this.openRelatedDetail(movie);}})}
-        DetailPeopleSection({item:item,client:this.clientId,scope:this.currentSearchAccount(),repository:this.presentation,cacheDir:this.context().cacheDir,language:this.presentationLanguage,members:()=>{const ids=new Set<string>();for(const row of this.personalLibrary()){if(isPersonalMember(row)){ids.add(row.media.id);}}return ids;},onOpen:(work:Media)=>{this.openRelatedDetail(work);}})
-        DetailRelatedSection({item:item,client:this.clientId,scope:this.currentSearchAccount(),cacheDir:this.context().filesDir,repository:this.presentation,
-          hiddenKey:this.hiddenVersion('show'),onOpen:(related:Media)=>{this.openRelatedDetail(related);}})
-      },(key:string)=>key)
       Row({space:8}){
         QuietAction({label:'评论',available:!!this.clientId,onTap:()=>{this.openComments({kind:item.kind,id:Number(item.id.substring(item.kind.length+1)),label:this.displayTitle(item)});}})
         QuietAction({label:'我的评分',available:!!this.currentProgressScope()&&!this.syncBusy&&!this.cloudBusy,onTap:()=>{this.openRating(item.kind,Number(item.id.substring(item.kind.length+1)),this.displayTitle(item));}})
@@ -7373,6 +7407,14 @@ struct Index {
       if(this.detailUi.rating!==undefined){Text('我的评分：'+this.detailUi.rating+' / 10').fontSize(15).width('100%')}
       if(this.detailUi.ratingStatus){Text(this.detailUi.ratingStatus).fontSize(12).width('100%')}
       if(this.detailUi.ratingStatus.includes('失败')||this.detailUi.ratingStatus.includes('重试')){Button('重试个人评分').fontSize(12).onClick(()=>{this.loadDetailRating(item);})}
+      if(item.kind==='show'){this.localEpisodesView(item)}
+      ForEach([JSON.stringify([this.currentSearchAccount(),item.id,this.detailRevision])],(_key:string)=>{
+        if(this.watchOptions.enabled){ForEach([this.watchOptions.region+':'+this.watchCredentialVersion],(_regionKey:string)=>{StreamingSection({item:item,client:this.clientId,region:this.watchOptions.region,version:this.watchCredentialVersion})},(k:string)=>k)}
+        if(item.kind==='movie'){MovieSeriesSection({item:item,client:this.clientId,language:this.presentationLanguage,repository:this.presentation,member:(movie:Media)=>{const r=this.detailLibraryRow(movie);return r?.watched?'已观看':r?.queued?'待看':'未收藏';},onOpen:(movie:Media)=>{this.openRelatedDetail(movie);}})}
+        DetailPeopleSection({item:item,client:this.clientId,scope:this.currentSearchAccount(),repository:this.presentation,cacheDir:this.context().cacheDir,language:this.presentationLanguage,members:()=>{const ids=new Set<string>();for(const row of this.personalLibrary()){if(isPersonalMember(row)){ids.add(row.media.id);}}return ids;},onOpen:(work:Media)=>{this.openRelatedDetail(work);}})
+        DetailRelatedSection({item:item,client:this.clientId,scope:this.currentSearchAccount(),cacheDir:this.context().filesDir,repository:this.presentation,
+          hiddenKey:this.hiddenVersion('show'),onOpen:(related:Media)=>{this.openRelatedDetail(related);}})
+      },(key:string)=>key)
       if(this.detailUi.artStatus){Text(this.detailUi.artStatus).fontSize(12).width('100%');Button('重试背景图').fontSize(12).onClick(()=>{this.loadDetailFanart(item);})}
       if(this.detailUi.summaryBusy){LoadingProgress().width(24).height(24)}
       if(this.detailUi.summaryStatus){Text(this.detailUi.summaryStatus).fontSize(12).width('100%')}
@@ -7588,64 +7630,19 @@ struct Index {
     }.width('100%').height('100%').backgroundColor($r('app.color.showly_background'))
   }
 
-  build() {
-    Stack({alignContent:Alignment.TopStart}){
-    Column({ space: 0 }) {
-      if(this.tab!=='cloud'){
-        Row({space:4}){
-          if(!this.selectedMedia&&(this.tab==='progress'||this.tab==='discover'||this.tab==='library'||this.tab==='statistics')){this.mediaModeTabs()}
-          else{Text(this.tab==='search'?'搜索':'Showly').fontSize(22).fontWeight(FontWeight.Bold)}
-          Blank()
-          Image($r('app.media.nav_ic_search')).width(40).height(40).padding(10).fillColor($r('app.color.showly_secondary')).accessibilityText('全局搜索').onClick(()=>{this.navigate('search');})
-          QuietAction({label:'设置',onTap:()=>{this.navigate('account');}})
-        }.width('100%').padding({left:16,right:12,top:4,bottom:4})
-        if(this.modeStatus){Text(this.modeStatus).fontSize(12).width('100%')}
-      }
-      Refresh({ refreshing: $$this.refreshing }) {
-        if (!this.selectedMedia && this.tab === 'progress' && this.progressMode === 'next') {
-          if (this.mediaMode === 'movie') { this.movieProgressView() }
-          else { this.nextShowsView() }
-        } else if (!this.selectedMedia && this.tab === 'library') {
-          if(this.collectionFilter==='lists'){
-            Column(){
-              ForEach([this.currentProgressScope()],(scope:string)=>{
-                CustomListsPage({scope:scope,client:this.clientId,language:this.presentationLanguage,presentation:this.presentation,writable:()=>!this.hasAccount()||!!this.activeCloud(),readRatings:()=>this.customListRatings(scope),
-                  current:()=>this.pageVisible&&this.currentProgressScope()===scope&&this.tab==='library'&&this.collectionFilter==='lists'&&!this.selectedMedia,
-                  onBack:()=>{this.chooseCollection('mine');},onOpen:(item:Media)=>{this.openDetail(item);}})
-              },(scope:string)=>scope)
-            }.width('100%').height('100%')
-          }else{this.collectionView()}
-        } else if (!this.selectedMedia && this.tab==='statistics') {
-          Column(){
-            ForEach([this.currentProgressScope()+'|'+this.mediaMode],(key:string)=>{
-              StatisticsPage({scope:this.currentProgressScope(),kind:this.mediaMode,client:this.clientId,language:this.presentationLanguage,repository:this.presentation,
-                current:()=>this.pageVisible&&!this.selectedMedia&&this.tab==='statistics'&&key===this.currentProgressScope()+'|'+this.mediaMode,
-                inputs:()=>this.statisticsInputs(this.mediaMode),readRatings:()=>this.statisticsRatings(this.mediaMode,this.currentProgressScope()),
-                onBack:()=>{this.navigate(this.returnTab);},onOpen:(item:Media)=>{this.openDetail(item);}})
-            },(key:string)=>key)
-          }.width('100%').height('100%')
-        } else if (!this.selectedMedia && this.tab === 'discover') {
-          this.discoverView()
-        } else if (!this.selectedMedia && this.tab === 'search') {
-          this.searchView()
-        } else if (!this.selectedMedia && this.tab === 'progress' && this.progressMode === 'calendar') {
-          if (this.mediaMode === 'movie') { this.personalMovieCalendarView() } else { this.calendarView() }
-        } else if (!this.selectedMedia && this.tab==='progress' && this.progressMode==='history' && this.mediaMode==='show') {
-          this.progressView()
-        } else if (this.selectedMedia && this.episodePage) {
-          this.episodeDetailPage(this.selectedMedia)
-        } else {
-        Scroll(this.detailScroller) {
-        Column({ space: 14 }) {
-          if (this.presentationStatus) { Text(this.presentationStatus).fontSize(12).width('100%') }
-          if (this.selectedMedia) {
-            this.detailPage(this.selectedMedia)
-          } else if (this.tab === 'progress') {
-            this.progressView()
-          } else if (this.tab === 'cloud') {
-            this.syncSettingsView()
-          } else {
-            Text('账户与设置').fontSize(23).fontWeight(FontWeight.Bold)
+  @Builder
+  classifiedSettings(){
+    Column({space:10}){
+      if(this.settingsSection==='menu'){
+      SettingsEntry({label:'Trakt 账户与同步',subtitle:'账户授权、同步方向与日志',onTap:()=>{this.chooseSettingsSection('account');}})
+      SettingsEntry({label:'常规设置',subtitle:'影视资料语言、观看日期',onTap:()=>{this.chooseSettingsSection('general');}})
+      SettingsEntry({label:'外观',subtitle:'跟随系统、浅色及深色',onTap:()=>{this.chooseSettingsSection('appearance');}})
+      SettingsEntry({label:'剧透保护',subtitle:'进度及分集标题、评分、点击揭示',onTap:()=>{this.chooseSettingsSection('spoilers');}})
+      SettingsEntry({label:'播放渠道',subtitle:'地区及播放服务',onTap:()=>{this.chooseSettingsSection('playback');}})
+      SettingsEntry({label:'备份与恢复',subtitle:'导出及恢复预览',onTap:()=>{this.chooseSettingsSection('backup');}})
+      SettingsEntry({label:'关于与更新',subtitle:'版本、更新、验收计划',onTap:()=>{this.chooseSettingsSection('about');}})
+
+      }else if(this.settingsSection==='general'){
             CompactSectionTitle({label:'影视资料语言'})
             Row({ space: 6 }) {
               Button(this.presentationLanguage === 'zh' ? '简体中文 ✓' : '简体中文').layoutWeight(1).enabled(!this.languageBusy)
@@ -7653,6 +7650,10 @@ struct Index {
               Button(this.presentationLanguage === 'original' ? '原文 ✓' : '原文').layoutWeight(1).enabled(!this.languageBusy)
                 .onClick(() => { this.changePresentationLanguage('original'); })
             }.width('100%')
+
+        QuietAction({label:this.progressWatchMode==='ask'?'观看日期：每次询问':'观看日期：现在',onTap:()=>{this.toggleWatchMode();}})
+        if(this.progressOptionStatus){Text(this.progressOptionStatus).fontSize(12).width('100%')}
+      }else if(this.settingsSection==='appearance'){
             CompactSectionTitle({label:'外观'})
             Row({ space: 8 }) {
               this.themeButton('跟随系统', 'system')
@@ -7660,11 +7661,23 @@ struct Index {
               this.themeButton('深色', 'dark')
             }.width('100%')
             Text(this.themeStatus).fontSize(12)
+
+      }else if(this.settingsSection==='spoilers'){
+        CompactSectionTitle({label:'进度与分集剧透保护'})
+        FilterChip({label:'隐藏分集标题',selected:this.progressEpisodeHidden,onSelect:()=>{this.toggleEpisodeHidden();}})
+        FilterChip({label:'隐藏评分',selected:this.progressRatingHidden,onSelect:()=>{this.toggleProgressSpoiler('rating');}})
+        FilterChip({label:'点击揭示',selected:this.progressTapReveal,onSelect:()=>{this.toggleProgressSpoiler('reveal');}})
+        Text('影视简介及收藏剧透偏好仍在对应页面设置。').fontSize(12).width('100%')
+        if(this.progressOptionStatus){Text(this.progressOptionStatus).fontSize(12).width('100%')}
+      }else if(this.settingsSection==='playback'){
             WatchSettings({options:this.watchOptions,onChange:(value:WatchOptions)=>{this.watchOptions=value;},onCredential:(version:number)=>{this.watchCredentialVersion=version;}})
-            this.backupView()
-            this.updateView()
-            Text('非官方应用，使用 Trakt，但未获 Trakt 认可或认证。')
-              .fontSize(12).fontColor($r('app.color.showly_secondary'))
+
+      }else if(this.settingsSection==='backup'){
+        this.backupView()
+      }else if(this.settingsSection==='about'){
+        this.updateView()
+        Text('非官方应用，使用 Trakt，但未获 Trakt 认可或认证。').fontSize(12).fontColor($r('app.color.showly_secondary'))
+      }else if(this.settingsSection==='account'){
         CompactSectionTitle({label:'Trakt 账户'})
         if (!this.clientId || this.configuring) {
           Column({ space: 10 }) {
@@ -7723,25 +7736,91 @@ struct Index {
 
         }
             Button('Trakt 同步').width('100%').onClick(()=>{this.navigate('cloud');})
+
+      }
+    }.width('100%')
+  }
+
+  build() {
+    Stack({alignContent:Alignment.TopStart}){
+    Column({ space: 0 }) {
+      if(!this.selectedMedia&&this.tab!=='cloud'){
+        Row({space:4}){
+          if(!this.selectedMedia&&(this.tab==='progress'||this.tab==='discover'||this.tab==='library'||this.tab==='statistics')){this.mediaModeTabs()}
+          else{QuietAction({label:'返回',onTap:()=>{this.onBackPress();}});Text(this.tab==='search'?'搜索':this.tab==='account'?'设置':'Showly').fontSize(22).fontWeight(FontWeight.Bold)}
+          Blank()
+          if(primaryChromeVisible(this.tab,!!this.selectedMedia)){
+            Image($r('app.media.nav_ic_search')).width(40).height(40).padding(10).fillColor($r('app.color.showly_secondary')).accessibilityText('全局搜索').onClick(()=>{this.navigate('search');})
+            QuietAction({label:'设置',onTap:()=>{this.openSettingsMenu();}})
+          }
+        }.width('100%').padding({left:16,right:12,top:4,bottom:4})
+        if(this.modeStatus){Text(this.modeStatus).fontSize(12).width('100%')}
+      }
+      Refresh({ refreshing: $$this.refreshing }) {
+        if (!this.selectedMedia && this.tab === 'progress' && this.progressMode === 'next') {
+          if (this.mediaMode === 'movie') { this.movieProgressView() }
+          else { this.nextShowsView() }
+        } else if (!this.selectedMedia && this.tab === 'library') {
+          if(this.collectionFilter==='lists'){
+            Column(){
+              ForEach([this.currentProgressScope()],(scope:string)=>{
+                CustomListsPage({scope:scope,client:this.clientId,language:this.presentationLanguage,presentation:this.presentation,writable:()=>!this.hasAccount()||!!this.activeCloud(),readRatings:()=>this.customListRatings(scope),
+                  current:()=>this.pageVisible&&this.currentProgressScope()===scope&&this.tab==='library'&&this.collectionFilter==='lists'&&!this.selectedMedia,
+                  onBack:()=>{this.chooseCollection('mine');},onOpen:(item:Media)=>{this.openDetail(item);}})
+              },(scope:string)=>scope)
+            }.width('100%').height('100%')
+          }else{this.collectionView()}
+        } else if (!this.selectedMedia && this.tab==='statistics') {
+          Column(){
+            ForEach([this.currentProgressScope()+'|'+this.mediaMode],(key:string)=>{
+              StatisticsPage({scope:this.currentProgressScope(),kind:this.mediaMode,client:this.clientId,language:this.presentationLanguage,repository:this.presentation,
+                current:()=>this.pageVisible&&!this.selectedMedia&&this.tab==='statistics'&&key===this.currentProgressScope()+'|'+this.mediaMode,
+                inputs:()=>this.statisticsInputs(this.mediaMode),readRatings:()=>this.statisticsRatings(this.mediaMode,this.currentProgressScope()),
+                onBack:()=>{this.navigate(this.returnTab);},onOpen:(item:Media)=>{this.openDetail(item);}})
+            },(key:string)=>key)
+          }.width('100%').height('100%')
+        } else if (!this.selectedMedia && this.tab === 'discover') {
+          this.discoverView()
+        } else if (!this.selectedMedia && this.tab === 'search') {
+          this.searchView()
+        } else if (!this.selectedMedia && this.tab === 'progress' && this.progressMode === 'calendar') {
+          if (this.mediaMode === 'movie') { this.personalMovieCalendarView() } else { this.calendarView() }
+        } else if (!this.selectedMedia && this.tab==='progress' && this.progressMode==='history' && this.mediaMode==='show') {
+          this.progressView()
+        } else if (this.selectedMedia && this.episodePage) {
+          this.episodeDetailPage(this.selectedMedia)
+        } else {
+        Scroll(this.detailScroller) {
+        Column({ space: 14 }) {
+          if (this.presentationStatus) { Text(this.presentationStatus).fontSize(12).width('100%') }
+          if (this.selectedMedia) {
+            this.detailPage(this.selectedMedia)
+          } else if (this.tab === 'progress') {
+            this.progressView()
+          } else if (this.tab === 'cloud') {
+            this.syncSettingsView()
+          } else {
+            this.classifiedSettings()
           }
         }.width('100%').padding(16)
         }.width('100%').height('100%').align(Alignment.TopStart)
         }
       }.width('100%').layoutWeight(1)
         .onRefreshing(() => { this.refreshPage(); })
-      Divider().color($r('app.color.showly_line'))
-      if(this.tab!=='cloud') { Row({ space: 6 }) {
+      if(primaryChromeVisible(this.tab,!!this.selectedMedia)){Divider().color($r('app.color.showly_line'))
+      Row({ space: 6 }) {
         this.navigationTab('进度', 'progress', $r('app.media.nav_ic_check_menu'))
         this.navigationTab('发现', 'discover', $r('app.media.nav_ic_search'))
         this.navigationTab('收藏', 'library', $r('app.media.nav_ic_bookmark'))
       }.padding({ left: 12, right: 12, top: 4, bottom: 4 }).width('100%')
         .backgroundColor($r('app.color.showly_surface')) }
     }.width('100%').height('100%').backgroundColor($r('app.color.showly_background'))
-      .enabled(!this.visualFilterKind)
+      .enabled(!this.visualFilterKind&&!this.detailListsOpen)
       .bindSheet($$this.ratingSheetOpen,this.ratingSheet(),{height:SheetSize.MEDIUM,showClose:true})
       .bindSheet($$this.commentSheetOpen,this.commentSheet(),{height:SheetSize.LARGE,showClose:true})
       .bindSheet($$this.gallerySheetOpen,this.gallerySheet(),{height:SheetSize.LARGE,showClose:true})
-      if(this.visualFilterKind){this.visualFilterLayer()}
+      if(this.detailListsOpen&&this.selectedMedia){this.detailListsLayer(this.selectedMedia)}
+      else if(this.visualFilterKind){this.visualFilterLayer()}
     }.width('100%').height('100%')
   }
 }

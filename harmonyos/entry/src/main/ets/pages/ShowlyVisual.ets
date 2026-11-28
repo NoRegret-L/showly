@@ -50,3 +50,22 @@ export struct CompactSectionTitle{
     }.width('100%').padding({top:4})
   }
 }
+
+@Component
+export struct SettingsEntry{
+  @Prop label:string='';
+  @Prop subtitle:string='';
+  onTap:()=>void=()=>{};
+  build(){
+    Column({space:6}){
+      Row({space:12}){
+        Column({space:4}){
+          Text(this.label).fontSize(16).fontWeight(FontWeight.Medium).width('100%')
+          Text(this.subtitle).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')
+        }.layoutWeight(1)
+        Text('›').fontSize(24).fontColor($r('app.color.showly_secondary'))
+      }.width('100%').padding({top:12,bottom:12}).accessibilityText(this.label).onClick(()=>{this.onTap();})
+      Divider().color($r('app.color.showly_line'))
+    }.width('100%')
+  }
+}

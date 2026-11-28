@@ -22,6 +22,7 @@ export struct DetailEpisodeList {
   @Prop hideTitle:boolean=false;
   @Prop tapReveal:boolean=true;
   @State selected:number=0;
+  @State actionEpisode:number=0;
   @State revealed:number=0;
   @State confirming: boolean=false;
   @State confirmWatched: boolean=true;
@@ -67,15 +68,18 @@ export struct DetailEpisodeList {
               if(row.runtime!==undefined){Text(row.runtime+' 分钟').fontSize(11)}
               if(row.rating!==undefined){Text('★ '+collectionSpoilerText(row.rating.toFixed(1),this.hideRating,this.revealed===row.id,true)).fontSize(12)}
               if(row.myRating!==undefined){Text('我的评分 '+row.myRating).fontSize(12)}
-              Row({space:4}){
-                QuietAction({label:'评论',onTap:()=>{this.onComments(row.id,row.number);}})
-                QuietAction({label:'评分',onTap:()=>{this.onRate(row.id,'第 '+this.season+' 季 · 第 '+row.number+' 集');}})
-              }.width('100%')
               if(row.eligible===false){Text('待播、特别篇或未验证 · 只读').fontSize(11).width('100%')}
-              QuietAction({label:this.selected===row.id?'收起详情':'分集详情',onTap:()=>{this.selected=this.selected===row.id?0:row.id;}})
-              if(this.selected===row.id&&row.overview){Text(collectionSpoilerText(row.overview,this.hideTitle&&!row.watched,this.revealed===row.id)).fontSize(12)}
-              if(this.tapReveal&&(this.hideRating||this.hideTitle)){Button('点击揭示').fontSize(11).height(28).onClick(()=>{this.revealed=this.revealed===row.id?0:row.id;})}
-              if(row.eligible!==false){Button('补齐至本集').fontSize(11).height(28).enabled(this.editable&&!this.busy).onClick(()=>{this.onQuickProgress(row.id);})}
+              QuietAction({label:this.actionEpisode===row.id?'收起操作':'更多操作',onTap:()=>{this.actionEpisode=this.actionEpisode===row.id?0:row.id;}})
+              if(this.actionEpisode===row.id){
+                Flex({wrap:FlexWrap.Wrap}){
+                  QuietAction({label:'评论',onTap:()=>{this.onComments(row.id,row.number);}})
+                  QuietAction({label:'评分',onTap:()=>{this.onRate(row.id,'第 '+this.season+' 季 · 第 '+row.number+' 集');}})
+                  QuietAction({label:this.selected===row.id?'收起详情':'分集详情',onTap:()=>{this.selected=this.selected===row.id?0:row.id;}})
+                  if(this.tapReveal&&(this.hideRating||this.hideTitle)){QuietAction({label:'点击揭示',onTap:()=>{this.revealed=this.revealed===row.id?0:row.id;}})}
+                  if(row.eligible!==false){QuietAction({label:'补齐至本集',available:this.editable&&!this.busy,onTap:()=>{this.onQuickProgress(row.id);}})}
+                }.width('100%')
+                if(this.selected===row.id&&row.overview){Text(collectionSpoilerText(row.overview,this.hideTitle&&!row.watched,this.revealed===row.id)).fontSize(12)}
+              }
             }.layoutWeight(1)
             Button(row.watched?'✓ 撤销':'○ 已看').fontSize(12).height(40).backgroundColor(Color.Transparent).fontColor($r('app.color.showly_accent')).border({width:1,color:$r('app.color.showly_accent')}).enabled(this.editable && !this.busy && row.eligible!==false)
               .onClick(()=>{ this.onToggle(row.id,!row.watched); })

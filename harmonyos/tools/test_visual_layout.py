@@ -26,7 +26,7 @@ for state in ("progressOptions","discoverFiltersOpen","collectionOptionsOpen"):
     assert ".bindSheet($$this."+state not in p
 assert "Stack({alignContent:Alignment.TopStart})" in p
 assert "if(this.visualFilterKind){this.visualFilterLayer()}" in p
-assert ".enabled(!this.visualFilterKind)" in p
+assert ".enabled(!this.visualFilterKind&&!this.detailListsOpen)" in p
 assert "visualFilterMatches(this.visualFilterKind,this.filterScope,this.visualFilterScope()" in p
 assert "this.closeVisualFilters()" in p and "filterDraftToggle" in p
 assert "discoverGenreLabel(genre)" in p and "ForEach(DISCOVER_NETWORKS" in p
@@ -50,3 +50,45 @@ for key in ("LazyForEach(this.source","row.eligible!==false","this.onToggle(row.
     assert key in episode
 assert "CompactSectionTitle" in p and "this.applyLocalBackup()" in p
 print("Calendar row dimensions, episode action guards, compact settings and virtual sources passed")
+
+# Existing detail state owner and scroll anchors survive a presentation-only subpage.
+assert "primaryChromeVisible(this.tab,!!this.selectedMedia)" in p
+assert "if(this.detailListsOpen&&this.selectedMedia){this.detailListsLayer(this.selectedMedia)}" in p
+assert "if(this.detailListsOpen){this.closeDetailLists();return true;}" in p
+assert "this.detailListsCurrent()&&this.detailListsKey===_key" in p
+assert "this.detailListsCurrent()&&(!this.hasAccount()||!!this.activeCloud())" in p
+detail=p.split("  detailPage(item: Media) {",1)[1].split("  @Builder",1)[0]
+assert "this.openDetailLists(item)" in detail and "CustomListsPage({" not in detail
+settings=p.split("  classifiedSettings(){",1)[1].split("  build() {",1)[0]
+for category in ("account","general","appearance","spoilers","playback","backup","about"):
+    assert "this.chooseSettingsSection('"+category+"')" in settings
+    assert "this.settingsSection==='"+category+"'" in settings
+for entry in ("this.applyClient(true)","this.applyClient(false)","this.clearClient()","this.disconnectSyncAccount()","this.navigate('cloud')","this.backupView()","this.updateView()","WatchSettings","this.toggleEpisodeHidden()","this.toggleProgressSpoiler('rating')"):
+    assert entry in settings
+assert "this.actionEpisode===row.id" in episode and "this.onQuickProgress(row.id)" in episode
+print("Detail independent navigation, scoped list membership, settings categories and episode menu contracts passed")
+
+import shutil, subprocess, tempfile
+with tempfile.TemporaryDirectory() as tmp:
+    work=Path(tmp)
+    shutil.copyfile(root.parent/"model"/"ScreenNavigation.ets",work/"ScreenNavigation.ts")
+    subprocess.run(["tsc","--strict","--target","ES2020","--module","commonjs","ScreenNavigation.ts"],cwd=work,check=True)
+    (work/"screen.cjs").write_text("""
+const assert=require('node:assert/strict'),{primaryChromeVisible,detailListCurrent,validSettingsSection}=require('./ScreenNavigation');
+for(let i=0;i<100;i++){
+ for(const tab of ['progress','discover','library']){
+  assert(primaryChromeVisible(tab,false));assert(!primaryChromeVisible(tab,true));
+  const scope='account-A:'+tab+':show:'+i;
+  assert(detailListCurrent(true,true,true,scope,scope));
+  assert(!detailListCurrent(true,true,true,scope,'account-B:'+tab));
+  assert(!detailListCurrent(false,true,true,scope,scope));
+  assert(!detailListCurrent(true,false,true,scope,scope));
+  assert(!detailListCurrent(true,true,false,scope,scope));
+ }
+ for(const tab of ['search','account','cloud','statistics'])assert(!primaryChromeVisible(tab,false));
+}
+for(const section of ['menu','account','general','appearance','spoilers','playback','backup','about'])assert(validSettingsSection(section));
+assert(!validSettingsSection('unknown'));
+console.log('100 route cycles per primary page, detail-list identity/visibility and settings destination validation passed (host)');
+""")
+    subprocess.run(["node","screen.cjs"],cwd=work,check=True)
