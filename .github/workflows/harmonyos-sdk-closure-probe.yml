@@ -1,5 +1,5 @@
 name: HarmonyOS SDK traced dependency closure
-# Build102: recheck native state defaults and target-scoped media review.
+# Build107: recheck native root-level filter and rating sheet bindings.
 on:
   push:
     branches: [harmonyos-bootstrap, harmonyos-build107]
