@@ -391,12 +391,19 @@ export interface CloudMediaSnapshot {
 // No show history fetch: the title-level preview needs just three collections.
 export async function readCloudMedia(session: TraktSession): Promise<CloudMediaSnapshot> {
   const before = await readActivity(session);
-  const watched = await readAll(session, 'sync/watched/movies');
+  let failure:Error|undefined;
+  const read=async(path:string):Promise<SyncItem[]>=>{
+    try{return await readAll(session,path,()=>!failure);}
+    catch(error){if(!failure){failure=error as Error;}return [];}
+  };
+  const groups:SyncItem[][]=await Promise.all([read('sync/watched/movies'),read('sync/watchlist/movies'),read('sync/watchlist/shows')]);
+  if(failure){throw failure;}
+  const watched=groups[0];
   if (watched.some((row: SyncItem) => typeof row.plays !== 'number' ||
     !Number.isSafeInteger(row.plays) || row.plays <= 0)) { throw new Error('Invalid movie plays'); }
   const movies = uniqueTitles(watched, 'movie', true);
-  const queueMovies = uniqueTitles(await readAll(session, 'sync/watchlist/movies'), 'movie', false);
-  const queueShows = uniqueTitles(await readAll(session, 'sync/watchlist/shows'), 'show', false);
+  const queueMovies = uniqueTitles(groups[1], 'movie', false);
+  const queueShows = uniqueTitles(groups[2], 'show', false);
   const after = await readActivity(session);
   ensureCurrent(session);
   if (before !== after) { throw new Error('Cloud changed during media preview'); }

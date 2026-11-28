@@ -1,3 +1,4 @@
+import { WatchlistTarget, WatchlistReservation, watchlistBatches, observedWatchlistReservations } from '../model/WatchlistBatch';
 import { http } from '@kit.NetworkKit';
 import { Media } from '../model/Media';
 import { MediaRecord, isTraktMedia } from '../model/MediaState';
@@ -6,7 +7,7 @@ import { MediaStore, MediaOperation } from './MediaStore';
 import { MediaPreview, MediaDifference, buildMediaPreview } from './TraktMediaPreview';
 import { TraktSession, traktAuth } from './TraktAuth';
 import { readSyncAccount, invalidateWatchedCache } from './TraktSyncPreview';
-import { readWatchlistKind, readActivity } from './TraktLibrary';
+import { readWatchlistKind, readActivity, readCloudMedia } from './TraktLibrary';
 import { readMovieHistory, MoviePlay } from './TraktMovieHistory';
 import { sameMinute } from './TraktPlayHistory';
 import { safeSyncError } from './SyncDiagnostics';
@@ -252,4 +253,60 @@ export async function syncSelectedMedia(store: MediaStore, binding: EpisodeStore
   await store.finishOperation(uuid, seq, 'pending', historyId,
     row.domain === 'movie' && row.operation === 'add' ? watchedAt : historyAt, message);
   return { message: message };
+}
+
+// Additive manual watchlist only. No automatic retries and no history ownership.
+export async function exportWatchlistAdditions(store:MediaStore,binding:EpisodeStore,session:TraktSession,
+  reviewed:MediaPreview,canSend:()=>boolean):Promise<number>{
+  const uuid=reviewed.account.uuid;
+  if(reviewed.account.generation!==session.generation||!canSend()){throw new Error('Invalid reviewed scope');}
+  const targets:WatchlistTarget[]=reviewed.rows.filter((row:MediaDifference)=>row.domain==='watchlist'&&row.operation==='add'&&row.local==='yes'&&!row.remote)
+    .map((row:MediaDifference):WatchlistTarget=>({id:row.id,operationSeq:row.operationSeq}));
+  let confirmed=0;
+  for(const batch of watchlistBatches(targets)){
+    await verifyAccount(binding,session,uuid);
+    if(!canSend()){throw new Error('Session changed');}
+    const fresh=await buildMediaPreview(binding,session,await store.load(),uuid,store);
+    const index=new Map<string,MediaDifference>();
+    for(const row of fresh.rows){if(row.domain==='watchlist'){index.set(row.id,row);}}
+    const eligible:WatchlistTarget[]=batch.filter((target:WatchlistTarget)=>{
+      const row=index.get(target.id);
+      return !!row&&row.local==='yes'&&!row.remote&&row.operation==='add'&&row.operationSeq===target.operationSeq;
+    });
+    if(!eligible.length){continue;}
+    if(await readActivity(session)!==fresh.activity||!canSend()){throw new Error('Activity changed');}
+    const at=new Date().toISOString();
+    const reserved=await store.reserveWatchlistBatch(uuid,eligible,at);
+    const movies:TitleItem[]=[],shows:TitleItem[]=[];
+    for(const target of reserved){
+      const item:TitleItem={ids:{trakt:Number(target.id.split(':')[1])}};
+      if(target.id.startsWith('movie:')){movies.push(item);}else{shows.push(item);}
+    }
+    const payload:TitleBody={movies:movies,shows:shows};
+    await verifyAccount(binding,session,uuid);
+    if(await readActivity(session)!==fresh.activity||!canSend()){throw new Error('Activity changed after reservation');}
+    const request=http.createHttp();
+    try{
+      if(!canSend()){throw new Error('Cancelled');}
+      const res=await request.request('https://api.trakt.tv/sync/watchlist',{
+        method:http.RequestMethod.POST,header:{'Content-Type':'application/json','trakt-api-version':'2',
+          'trakt-api-key':session.clientId,'Authorization':'Bearer '+session.token},
+        extraData:JSON.stringify(payload),expectDataType:http.HttpDataType.STRING
+      });
+      for(const row of reserved){await store.recordResponse(uuid,row.seq,at,res.responseCode,false);}
+    }catch(error){
+      // Possibly committed remotely: never retry the POST; readback only.
+    }finally{request.destroy();}
+    if(!canSend()){throw new Error('Cancelled; reservations retained');}
+    await verifyAccount(binding,session,uuid);
+    const observed=await readCloudMedia(session);
+    await verifyAccount(binding,session,uuid);
+    if(await readActivity(session)!==observed.activity||!canSend()){throw new Error('Readback changed');}
+    const ids=new Set<string>(observed.watchlist.map((item:Media)=>item.id));
+    const settled:WatchlistReservation[]=observedWatchlistReservations(reserved,ids);
+    confirmed+=await store.confirmWatchlistBatch(uuid,settled,observed.activity,at);
+    // Stop on uncertainty; later explicit recovery remains read-only.
+    if(settled.length!==reserved.length){break;}
+  }
+  return confirmed;
 }

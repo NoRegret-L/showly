@@ -2,7 +2,7 @@ name: HarmonyOS preview CI and release
 
 on:
   push:
-    branches: [harmonyos-bootstrap, harmonyos-build102]
+    branches: [harmonyos-bootstrap, harmonyos-build103]
     paths:
       - '.github/workflows/harmonyos-bootstrap.yml'
       - 'harmonyos/**'
@@ -94,29 +94,31 @@ jobs:
           PIN_SHA: ${{ steps.closure-pin.outputs.sha }}
         run: |
           set -euo pipefail
-          [[ "$PIN_KEY" =~ ^closure-6\.1\.1\.280-Linux-X64-([a-f0-9]{40})-([0-9]+)-([0-9]+)$ ]]
-          source=${BASH_REMATCH[1]}; run=${BASH_REMATCH[2]}; attempt=${BASH_REMATCH[3]}
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$source" --arg repo "$GITHUB_REPOSITORY" --argjson attempt "$attempt" '.conclusion=="success" and .head_sha==$sha and .head_repository.full_name==$repo and .run_attempt==$attempt and .path==".github/workflows/harmonyos-sdk-closure-probe.yml"' >/dev/null
-          mkdir -p "$RUNNER_TEMP/portable-sdk"
-          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "sdk-portable-$source-$attempt" --dir "$RUNNER_TEMP/portable-sdk"
-          cd "$RUNNER_TEMP/portable-sdk"
-          printf '%s  %s\n' "$PIN_SHA" closure-sdk.tar.zst | sha256sum -c -
-          mv closure-sdk.tar.zst "$RUNNER_TEMP/closure-sdk.tar.zst"
+          python3 harmonyos/tools/sdk_restore_race.py
       - name: Try verified cached native build
         if: steps.closure-cache.outputs.cache-hit == 'true' || steps.closure-portable.outcome == 'success'
         id: closure-build
         continue-on-error: true
         env:
           PINNED_SHA: ${{ steps.closure-pin.outputs.sha }}
+          RESTORE_KIND: ${{ steps.closure-portable.outputs.kind }}
         run: |
           set -euo pipefail
           start=$(date +%s)
           cd "$RUNNER_TEMP"
-          printf '%s  %s\n' "$PINNED_SHA" closure-sdk.tar.zst | sha256sum -c -
-          mkdir -p closure-native
-          zstd -dc closure-sdk.tar.zst | tar -xf - -C closure-native
-          export PATH="$RUNNER_TEMP/closure-native/command-line-tools/bin:$RUNNER_TEMP/closure-native/command-line-tools/tool/node/bin:$PATH"
-          export HOS_SDK_HOME="$RUNNER_TEMP/closure-native/command-line-tools/sdk"
+          if [[ "$RESTORE_KIND" == full ]]; then
+            native="$RUNNER_TEMP/race-full-sdk"
+          elif [[ "$RESTORE_KIND" == portable ]]; then
+            printf '%s  %s\n' "$PINNED_SHA" closure-sdk.tar.zst | sha256sum -c -
+            native="$RUNNER_TEMP/portable-sdk"
+          else
+            printf '%s  %s\n' "$PINNED_SHA" closure-sdk.tar.zst | sha256sum -c -
+            mkdir -p closure-native
+            zstd -dc closure-sdk.tar.zst | tar -xf - -C closure-native
+            native="$RUNNER_TEMP/closure-native"
+          fi
+          export PATH="$native/command-line-tools/bin:$native/command-line-tools/tool/node/bin:$PATH"
+          export HOS_SDK_HOME="$native/command-line-tools/sdk"
           export DEVECO_SDK_HOME="$HOS_SDK_HOME"
           cd "$GITHUB_WORKSPACE"
           node --version; ohpm --version; hvigorw --version
@@ -127,7 +129,7 @@ jobs:
           test -n "$(find entry/build -type f -name '*.hap' -print -quit)"
           echo "Verified closure build seconds=$(( $(date +%s)-start ))" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Save verified portable archive on this branch
-        if: steps.closure-portable.outcome == 'success' && steps.closure-build.outcome == 'success'
+        if: steps.closure-portable.outputs.kind == 'portable' && steps.closure-build.outcome == 'success'
         continue-on-error: true
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
         with:
@@ -279,7 +281,7 @@ jobs:
 
   publish-preview:
     needs: [verify, regressions]
-    if: ${{ github.event_name == 'push' && github.repository == 'NoRegret-L/showly' && (github.ref == 'refs/heads/harmonyos-bootstrap' || github.ref == 'refs/heads/harmonyos-build102') }}
+    if: ${{ github.event_name == 'push' && github.repository == 'NoRegret-L/showly' && (github.ref == 'refs/heads/harmonyos-bootstrap' || github.ref == 'refs/heads/harmonyos-build103') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -337,7 +339,7 @@ jobs:
             exit 1
           fi
           # A stale run must not create tags on an advanced branch tip.
-          [[ "$GITHUB_REF_NAME" == harmonyos-bootstrap || "$GITHUB_REF_NAME" == harmonyos-build102 ]]
+          [[ "$GITHUB_REF_NAME" == harmonyos-bootstrap || "$GITHUB_REF_NAME" == harmonyos-build103 ]]
           head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq '.object.sha')"
           [[ "$head" == "$GITHUB_SHA" ]] || { echo "::error::Branch advanced during verification; build the current tip."; exit 1; }
           echo "Release phase: inspect exact tag"

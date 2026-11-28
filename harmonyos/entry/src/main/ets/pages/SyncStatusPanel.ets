@@ -68,6 +68,7 @@ export struct SyncStatusPanel {
         })
       if(this.bound&&this.runStatus&&this.runStatus.uuid===this.uuid&&this.runStatus.clientId===this.clientId){
         Text(runPhaseLabel(this.runStatus.phase)).fontSize(13).width('100%')
+        Text('最近运行状态：'+new Date(this.runStatus.updatedAt).toLocaleString()).fontSize(12).width('100%')
         if(this.runStatus.lastImportAt>0){Text('最近核对成功的导入：'+new Date(this.runStatus.lastImportAt).toLocaleString()).fontSize(12).width('100%')}
       }
       if(this.lastVerified>0){Text('上次云端核对：'+new Date(this.lastVerified).toLocaleString()).fontSize(12).textAlign(TextAlign.Center)}

@@ -2,7 +2,7 @@ name: HarmonyOS SDK traced dependency closure
 # Build102: recheck native state defaults and target-scoped media review.
 on:
   push:
-    branches: [harmonyos-bootstrap, harmonyos-build102]
+    branches: [harmonyos-bootstrap, harmonyos-build103]
     paths: ['.github/workflows/harmonyos-sdk-closure-probe.yml']
   workflow_dispatch:
 permissions:
@@ -48,7 +48,7 @@ jobs:
           build=(hvigorw assembleHap --mode module -p module=entry@default -p product=default -p buildMode=debug --no-daemon --optimization-strategy=performance)
           parent="$RUNNER_TEMP/parent-source"
           mkdir "$parent"
-          baseline=dcfbe2014ba91b48a97e2af71f35fab31b642706
+          baseline=b0780d7f3afa9da4102eb2a6d8cb7f1f91997147
           git cat-file -e "$baseline^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$baseline"
           git archive "$baseline" harmonyos | tar -xf - -C "$parent"
           echo "Closure parent=$(git rev-parse "$baseline") current=$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"

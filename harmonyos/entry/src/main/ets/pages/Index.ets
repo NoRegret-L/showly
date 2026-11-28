@@ -69,7 +69,7 @@ import { BackupData, RestorePlan, createBackup, exportBackup, selectBackup, plan
 import { MediaRecord, migrateLegacy, isTraktMedia, applyLegacyEdit, setMediaIntent, inLocalWatchlist, followShow } from '../model/MediaState';
 import { PersonalLibraryRow, LibraryShowEvidence, PersonalLibraryIndex, PersonalLibraryChange, buildPersonalLibrary, filterPersonalLibrary, businessLibraryLabel, isPersonalMember } from '../model/PersonalLibrary';
 import { MediaPreview, MediaDifference, buildMediaPreview } from '../data/TraktMediaPreview';
-import { syncSelectedMedia, reconcilePendingMedia } from '../data/TraktMediaSync';
+import { syncSelectedMedia, reconcilePendingMedia, exportWatchlistAdditions } from '../data/TraktMediaSync';
 import { checkpointEpisodes, checkpointMedia, adoptEpisodeCloud, adoptMediaCloud } from '../data/ThreeWaySync';
 import { threeWayLabel } from '../model/ThreeWay';
 import { NextShow } from '../data/NextShows';
@@ -1077,17 +1077,21 @@ struct Index {
         }
         if(!current()){throw new Error('Account changed');}
         phase('export-media'); this.manualStatus='正在核对电影及待看缺失项…';
-        const media=this.mediaStore;let titleChecked=0;
+        const media=this.mediaStore;let titleChecked=0,titleExpected=0;
         if(media){
           const preview=await buildMediaPreview(store,session,await media.load(),account.uuid,media);
           const additions=preview.rows.filter((row:MediaDifference)=>row.operation==='add'&&(row.domain==='watchlist'||!!actualWatchTime(row.watchedAt)));
+          titleExpected=additions.length;
           for(const selected of additions){
+            if(selected.domain!=='movie'){continue;}
             if(!current()){throw new Error('Account changed');}
             // The executor independently refreshes and checks the reviewed baseline,
             // including operation sequence, actual time, and watchlist membership.
             const at=selected.domain==='movie'?actualWatchTime(selected.watchedAt):new Date().toISOString();
             if(at){const result=await syncSelectedMedia(media,store,session,preview,selected,at,current);if(result.verified){titleChecked++;}}
           }
+          if(!current()){throw new Error('Account changed');}
+          titleChecked+=await exportWatchlistAdditions(media,store,session,preview,current);
         }
         if(!current()){throw new Error('Account changed');}
         phase('export-archive'); this.manualStatus='正在同步隐藏归档…';
@@ -1101,8 +1105,8 @@ struct Index {
         const ratings=await openRatings(this.context());let ratingBlocked=0;
         for(const kind of ['show','movie','season','episode']){ratingBlocked+=await ratings.exportIntents(scope,kind,session,current);}
         if(!current()){throw new Error('Account changed');}
-        phase('export-reviewed');
-        this.manualStatus=(direction.importEnabled?'四类导入已核对；':'')+'分集回读 '+completed+'/'+eligible.length+'，影视核对 '+titleChecked+'，归档确认 '+archiveResult.confirmed+'，归档待核对 '+archiveResult.blocked+'，列表新增 '+listResult.created+' 个、成员 '+listResult.added+' 项，列表待核对 '+listResult.blocked+'，评分待核对 '+ratingBlocked+'。未核对项目保留，非完整双向同步。';
+        phase(completed!==eligible.length||titleChecked!==titleExpected||archiveResult.blocked>0||listResult.blocked>0||ratingBlocked>0?'export-partial':'export-reviewed');
+        this.manualStatus=(direction.importEnabled?'四类导入已核对；':'')+'分集回读 '+completed+'/'+eligible.length+'，影视核对 '+titleChecked+'/'+titleExpected+'，归档确认 '+archiveResult.confirmed+'，归档待核对 '+archiveResult.blocked+'，列表新增 '+listResult.created+' 个、成员 '+listResult.added+' 项，列表待核对 '+listResult.blocked+'，评分待核对 '+ratingBlocked+'。未核对项目保留，非完整双向同步。';
         this.observationPending=true;
       } else {
         this.manualStatus='观看进度、待看、隐藏归档、自定义列表与评分导入已核对。';
@@ -7377,6 +7381,7 @@ struct Index {
         }
       }
       if(this.manualStatus){Text(this.manualStatus).fontSize(13).textAlign(TextAlign.Center).width('100%')}
+      if(this.manualRunning){Button('停止后续同步').fontSize(12).onClick(()=>{this.manualSignal.cancel();this.manualStatus='已请求停止，正在保留并核对已发出的操作。';})}
       if(this.signedIn){
         Text('导出仅处理明确本机记录、列表新增和评分意图；冲突与未知结果需核对，不自动删除。').fontSize(12).fontColor($r('app.color.showly_secondary')).textAlign(TextAlign.Center)
         Row(){

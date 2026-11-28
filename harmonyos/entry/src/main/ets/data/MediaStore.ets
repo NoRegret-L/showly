@@ -1,3 +1,4 @@
+import { WatchlistTarget, WatchlistReservation } from '../model/WatchlistBatch';
 import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { Media } from '../model/Media';
@@ -265,6 +266,69 @@ export class MediaStore {
       }
       return op;
     } finally { rows.close(); }
+  }
+
+  // Exact latest non-unsent operation for every title, in one indexed query.
+  async latestOperations(uuid:string):Promise<Map<string,MediaOperation>>{
+    if(!uuid){throw new Error('Invalid operation scope');}
+    const rows=await this.db.querySql("SELECT m.domain,m.media_id,m.seq,m.action,m.state,m.history_id,m.watched_at,m.message FROM media_operation m JOIN (SELECT MAX(seq) AS latest FROM media_operation WHERE account_uuid=? AND state<>'unsent' GROUP BY domain,media_id) t ON m.seq=t.latest WHERE m.account_uuid=?", [uuid,uuid]);
+    const result=new Map<string,MediaOperation>();
+    try{
+      while(rows.goToNextRow()){
+        const domain=rows.getString(0),id=rows.getString(1);
+        const op:MediaOperation={seq:rows.getLong(2),action:rows.getString(3),state:rows.getString(4),historyId:rows.getLong(5),watchedAt:rows.getString(6),message:rows.getString(7)};
+        if((domain!=='movie'&&domain!=='watchlist')||!commonId(domain,id)||!Number.isSafeInteger(op.seq)||op.seq<=0||
+          !['add','remove'].includes(op.action)||!['pending','verified'].includes(op.state)||!Number.isSafeInteger(op.historyId)||op.historyId<0||
+          (op.historyId>0&&!Number.isFinite(Date.parse(op.watchedAt)))){throw new Error('Invalid operation journal');}
+        result.set(domain+':'+id,op);
+      }
+      return result;
+    }finally{rows.close();}
+  }
+
+  // Under the caller's existing operation lease. All reservations commit before POST.
+  async reserveWatchlistBatch(uuid:string,targets:WatchlistTarget[],at:string):Promise<WatchlistReservation[]>{
+    if(!uuid||!targets.length||!Number.isFinite(Date.parse(at))){throw new Error('Invalid watchlist batch');}
+    const seen=new Set<string>(),result:WatchlistReservation[]=[];
+    this.db.beginTransaction();
+    try{
+      for(const target of targets){
+        if(seen.has(target.id)){throw new Error('Duplicate target');}seen.add(target.id);
+        const prior=await this.latestOperation(uuid,'watchlist',target.id);
+        if((prior?.seq??0)!==target.operationSeq||prior?.state==='pending'){throw new Error('Operation changed');}
+        const seq=await this.reserveOperation(uuid,'watchlist',target.id,'add',0,at);
+        result.push({id:target.id,seq:seq});
+      }
+      this.db.commit();return result;
+    }catch(error){this.db.rollBack();throw new Error('Watchlist reservation transaction failed');}
+  }
+
+  // Receipt evidence is membership, never a history ID. One baseline write per batch.
+  async confirmWatchlistBatch(uuid:string,rows:WatchlistReservation[],activity:string,at:string):Promise<number>{
+    if(!rows.length){return 0;}
+    this.db.beginTransaction();
+    try{
+      const records=new Map<string,MediaRecord>();
+      for(const record of await this.load()){records.set(record.media.id,record);}
+      const intents=new Map<string,TitleIntent>();
+      for(const intent of await this.titleIntents(uuid)){if(intent.domain==='watchlist'){intents.set(intent.id,intent);}}
+      const updates:CommonUpdate[]=[];
+      for(const row of rows){
+        const op=await this.latestOperation(uuid,'watchlist',row.id);
+        if(!op||op.seq!==row.seq||op.state!=='pending'||op.action!=='add'){throw new Error('Receipt changed');}
+        await this.finishOperation(uuid,row.seq,'verified',0,at,'批量待看回读确认；未重发。');
+        const verified=await this.latestOperation(uuid,'watchlist',row.id);
+        if(!verified||verified.seq!==row.seq||verified.state!=='verified'){throw new Error('Receipt not persisted');}
+        const record=records.get(row.id);
+        if(record&&titleValue(record,'watchlist')==='yes'){
+          updates.push({id:row.id,value:true});
+          const intent=intents.get(row.id);
+          if(intent&&intent.operationSeq<row.seq&&intent.value==='yes'){await this.finishTitleIntent(uuid,intent.seq,'settled');}
+        }
+      }
+      await this.saveCommonStates(uuid,'watchlist',activity,updates);
+      this.db.commit();return rows.length;
+    }catch(error){this.db.rollBack();throw new Error('Watchlist confirmation transaction failed');}
   }
 
   // Only one live sync task may reserve. The new row survives crashes and

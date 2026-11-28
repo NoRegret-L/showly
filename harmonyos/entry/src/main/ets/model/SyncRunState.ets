@@ -1,6 +1,6 @@
 // Diagnostic state only: never an authorization, journal, or retry source.
 export interface SyncRunRecord { uuid:string; clientId:string; phase:string; startedAt:number; updatedAt:number; lastImportAt:number; }
-const phases:string[]=['import-library','import-archive','import-lists','import-ratings','recover','export-episodes','export-media','export-archive','export-lists','export-ratings','import-verified','export-reviewed','interrupted'];
+const phases:string[]=['import-library','import-archive','import-lists','import-ratings','recover','export-episodes','export-media','export-archive','export-lists','export-ratings','import-verified','export-reviewed','export-partial','interrupted'];
 export function validSyncRun(row:SyncRunRecord,uuid:string,clientId:string):boolean {
   return !!row && !!uuid && !!clientId && row.uuid===uuid && row.clientId===clientId && phases.includes(row.phase) &&
     Number.isSafeInteger(row.startedAt) && row.startedAt>0 && Number.isSafeInteger(row.updatedAt) && row.updatedAt>=row.startedAt &&
@@ -8,6 +8,7 @@ export function validSyncRun(row:SyncRunRecord,uuid:string,clientId:string):bool
 }
 export function runPhaseLabel(phase:string):string {
   if(phase==='import-verified'){return '导入已核对';}
+  if(phase==='export-partial'){return '部分完成：仍有待核对项目，保留保护凭证';}
   if(phase==='export-reviewed'){return '导出核对结束（可能仍有待确认项）';}
   return '上次同步未完整结束；保留凭证，请先核对';
 }

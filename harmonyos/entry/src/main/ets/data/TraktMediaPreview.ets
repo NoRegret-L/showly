@@ -86,9 +86,10 @@ export async function buildMediaPreview(store: EpisodeStore, session: TraktSessi
   if (mediaStore) {
     const latest=new Map<string,TitleIntent>();
     for(const intent of await mediaStore.titleIntents(expectedUuid)){if(intent.domain==='movie'){latest.set(intent.id,intent);}}
+    const operations=targetId?undefined:await mediaStore.latestOperations(expectedUuid);
     for (const row of rows) {
       if (row.local === 'unknown') { continue; }
-      const prior = await mediaStore.latestOperation(expectedUuid, row.domain, row.id);
+      const prior = operations?operations.get(row.domain+':'+row.id):await mediaStore.latestOperation(expectedUuid, row.domain, row.id);
       row.operationSeq = prior?.seq ?? 0;
       row.operation = mediaAction(row, prior);
       const intent=latest.get(row.id);
