@@ -1,5 +1,5 @@
 name: HarmonyOS SDK traced dependency closure
-# Build107: recheck native root-level filter and rating sheet bindings.
+# Build107: root-level filter lifecycle regression and independent native closure verification.
 on:
   push:
     branches: [harmonyos-bootstrap, harmonyos-build107]

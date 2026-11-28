@@ -239,13 +239,22 @@ assert "ratio:16/9" in page and "this.recentFanartVisible(" in page
 assert "this.collectionDependencies.observe(" in page
 assert "this.collectionMetadata.changed(row.id,prior?.collection,row.collection)" in page
 assert "this.collectionMetadataKey()" in page
-# Runtime safety: never bind an overlay to a recyclable collection header.
-controls=page.split("  collectionRuleControls() {",1)[1].split("  collectionFilterPanel(){",1)[0]
-assert "if(this.collectionOptionsOpen){this.collectionFilterPanel()}" in controls
-assert ".bindSheet(" not in controls
-assert "this.collectionOptionsOpen = !this.collectionOptionsOpen;" in controls
+# Runtime safety: never attach an overlay to a recyclable collection header.
+# Root-mounted sheet is the replacement for the old inline panel. Keep the
+# explicit activation, scope/route checks, and closure semantics under test.
+controls=page.split("  collectionRuleControls() {",1)[1].split("  collectionFilterSheet(){",1)[0]
+sheet=page.split("  collectionFilterSheet(){",1)[1].split("  collectionFilterPanel(){",1)[0]
+assert ".bindSheet(" not in controls and "this.collectionFilterPanel()" not in controls
+assert "this.openVisualFilter('collection')" in controls
+assert "this.visualFilterCurrent()&&this.tab==='library'&&this.collectionFilter!=='lists'" in sheet
+assert "this.collectionFilterPanel()" in sheet
+assert page.count(".bindSheet($$this.collectionOptionsOpen,this.collectionFilterSheet()")==1
+assert "this.filterScope===this.visualFilterScope()" in page
+assert "this.filterScope=this.visualFilterScope()" in page
 assert "this.tab === 'library' && value !== 'library'" in page
 assert "this.collectionOptionsOpen=false;" in page
+assert "this.closeVisualFilters();" in page.split("  private navigate(value: string): void {",1)[1].split("  }",1)[0]
+assert "this.closeVisualFilters();" in page.split("  onPageHide(): void {",1)[1].split("  }",1)[0]
 assert "this.settings.loadCollectionRecentAmount()" in page
 assert "this.showRatingRequest.finish(ticket)" in page and "this.movieRatingRequest.finish(ticket)" in page
 
