@@ -10,7 +10,8 @@ export struct TitleMembershipActions {
   onFollow:()=>void=()=>{};
   onQueue:()=>void=()=>{};
   build(){
-    Column({space:8}){
+    Row({space:8}){
+      Column({space:4}){
       if(this.kind==='movie'){
         Text(this.watched?'已看':'未看或未确认').fontSize(14).width('100%')
         Button(this.watched?'撤销已看':'标记已看').height(40).width('100%').backgroundColor($r('app.color.showly_muted_surface')).fontColor($r('app.color.showly_text')).enabled(this.allowed).onClick(()=>{this.onMovie();})
@@ -18,8 +19,9 @@ export struct TitleMembershipActions {
         Text(this.followed?'追剧中':'未加入追剧').fontSize(14).width('100%')
         if(!this.followed){Button('加入追剧').height(40).width('100%').backgroundColor($r('app.color.showly_muted_surface')).fontColor($r('app.color.showly_text')).enabled(this.allowed).onClick(()=>{this.onFollow();})}
       }
+      }.layoutWeight(1)
       Button(this.queued?'移出待看':this.followed?'移回待看':'加入待看')
-        .height(40).width('100%').backgroundColor($r('app.color.showly_muted_surface')).fontColor($r('app.color.showly_text')).enabled(this.allowed).onClick(()=>{this.onQueue();})
+        .height(40).backgroundColor($r('app.color.showly_muted_surface')).fontColor($r('app.color.showly_text')).enabled(this.allowed).onClick(()=>{this.onQueue();})
     }.width('100%')
   }
 }

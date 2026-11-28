@@ -11,7 +11,7 @@ export struct DetailHeader {
   build(){
     Column({space:8}){
       Row(){
-        Button('返回').fontSize(12).height(32).onClick(()=>{this.onBack();})
+        Button('返回').fontSize(12).height(40).backgroundColor(Color.Transparent).fontColor($r('app.color.showly_text')).onClick(()=>{this.onBack();})
         Blank()
       }.width('100%')
       if(this.fanart){

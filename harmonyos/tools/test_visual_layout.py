@@ -20,3 +20,12 @@ for variant in ("base","dark"):
     for key in ("showly_background","showly_accent","showly_secondary","showly_line"):
         assert key in colors
 print("Visual source layout contracts: progress, controls, virtualization, artwork and theme resources passed")
+
+for key, builder in (("progressOptions","progressFilterSheet"),("discoverFiltersOpen","discoverFilterSheet"),("collectionOptionsOpen","collectionFilterSheet")):
+    assert ".bindSheet($$this."+key+",this."+builder+"()" in p
+assert "this.filterScope===this.visualFilterScope()" in p
+assert "this.closeVisualFilters()" in p and "filterDraftToggle" in p
+assert "discoverGenreLabel(genre)" in p and "ForEach(DISCOVER_NETWORKS" in p
+assert "this.applyDiscoverDraft();this.closeVisualFilters();" in p
+assert "this.collectionFilterPanel()" in p
+print("Root-mounted filters, scoped dismissal, Chinese discovery labels and existing action wiring passed")

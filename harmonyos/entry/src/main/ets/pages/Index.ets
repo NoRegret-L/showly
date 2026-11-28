@@ -1,4 +1,5 @@
-import { CompactTab, QuietAction } from './ShowlyVisual';
+import { CompactTab, QuietAction, FilterChip } from './ShowlyVisual';
+import { filterDraftToggle, discoverGenreLabel } from '../model/VisualFilters';
 import { TitleMembershipActions, MediaRecoveryNotice } from './TitleMembershipActions';
 import { readPreparedObservation } from '../data/BackgroundObservation';
 import { SyncStatusPanel } from './SyncStatusPanel';
@@ -469,6 +470,7 @@ struct Index {
   @State progressFlagScope: string = '';
   @State progressPrefsBusy: boolean = false;
   @State progressOptions: boolean = false;
+  private filterScope: string = '';
   @State progressSearchOpen: boolean = false;
   @State discoverFiltersOpen: boolean = false;
   @State progressDaysInput: string = '30';
@@ -789,6 +791,7 @@ struct Index {
   }
 
   onPageHide(): void {
+    this.closeVisualFilters();
     this.watchSelection.clear();
     this.pageVisible = false;
     if(this.manualRunning){this.manualSignal.cancel();}
@@ -809,6 +812,7 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.closeVisualFilters();
     this.watchSelection.clear();
     if (this.memorySubscribed) { memoryEvents.unsubscribe(this.memoryListener); this.memorySubscribed=false; }
     if (this.memoryTimer>=0) { clearTimeout(this.memoryTimer); this.memoryTimer=-1; this.memoryPending=false; }
@@ -1723,6 +1727,7 @@ struct Index {
     return true;
   }
   private onLibraryInputChanged(): void {
+    if(this.filterScope&&this.filterScope!==this.visualFilterScope()){this.closeVisualFilters();}
     this.libraryRevision++;this.libraryMemo.clear();
     const pending=this.pendingMediaDelta;this.pendingMediaDelta=undefined;
     let handled=false;
@@ -2123,7 +2128,19 @@ struct Index {
       default:return common;
     }
   }
+  private closeVisualFilters():void{
+    this.progressOptions=false;this.discoverFiltersOpen=false;this.collectionOptionsOpen=false;this.filterScope='';
+  }
+  private visualFilterScope():string{return JSON.stringify([this.currentProgressScope(),this.clientId,this.viewScope(),this.collectionFilter]);}
+  private openVisualFilter(kind:string):void{
+    this.closeVisualFilters();this.filterScope=this.visualFilterScope();
+    if(kind==='progress'){this.progressOptions=true;}
+    else if(kind==='discover'){this.discoverGenreDraft=this.discoverOptions.genres.join(',');this.discoverNetworkDraft=this.discoverOptions.networks.join(',');this.discoverFiltersOpen=true;}
+    else if(kind==='collection'){this.collectionOptionsOpen=true;this.requestPresentation();}
+  }
+  private visualFilterCurrent():boolean{return this.pageVisible&&this.filterScope===this.visualFilterScope()&&!this.selectedMedia;}
   private onPresentationChanged(): void {
+    if(this.filterScope&&this.filterScope!==this.visualFilterScope()){this.closeVisualFilters();}
     this.updateCacheLifecycle();
     this.updateSearchContext();
     const scope = this.viewScope();
@@ -4800,14 +4817,7 @@ struct Index {
   @Builder
   discoverCard(item: DiscoverItem) {
     Column({ space: 6 }) {
-      if (this.artwork(item.media)) {
-        ArtworkImage({uri:this.artwork(item.media),widthValue:'100%',ratio:2/3,corner:10,onFailure:(uri: string)=>{this.artworkFailed(item.media,uri);}})
-      } else {
-        Column() {
-          Text('海报').fontColor($r('app.color.showly_secondary')).fontSize(14)
-        }.width('100%').aspectRatio(0.667)
-          .justifyContent(FlexAlign.Center).backgroundColor($r('app.color.showly_placeholder')).borderRadius(10)
-      }
+      ArtworkImage({uri:this.artwork(item.media),widthValue:'100%',ratio:2/3,corner:4,onFailure:(uri:string)=>{this.artworkFailed(item.media,uri);}})
       Text(this.displayTitle(item.media)).fontSize(15).fontWeight(FontWeight.Medium)
         .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
       Text((item.media.year > 0 ? item.media.year.toString() : '年份未知') +
@@ -4817,6 +4827,35 @@ struct Index {
     }.width('48%').padding({ bottom: 12 })
       .onVisibleAreaChange([0], (visible: boolean, ratio: number) => { this.viewportChanged(item.media,0,item.posterUrls,visible && ratio > 0,'discover',''); })
       .onClick(() => { this.openDetail(item.media); })
+  }
+
+  @Builder
+  discoverFilterSheet(){
+    Scroll(){
+      Column({space:12}){
+        Text('发现筛选').fontSize(22).fontWeight(FontWeight.Bold).width('100%')
+        if(this.visualFilterCurrent()&&this.tab==='discover'){
+          Text('类型').fontSize(16).fontWeight(FontWeight.Medium).width('100%')
+          Flex({wrap:FlexWrap.Wrap}){
+            ForEach(DISCOVER_GENRES,(genre:string)=>{
+              FilterChip({label:discoverGenreLabel(genre),selected:this.discoverGenreDraft.split(',').includes(genre),onSelect:()=>{this.discoverGenreDraft=filterDraftToggle(this.discoverGenreDraft,genre);}})
+            },(genre:string)=>genre)
+          }.width('100%')
+          if(this.mediaMode==='show'){
+            Text('电视网').fontSize(16).fontWeight(FontWeight.Medium).width('100%')
+            Flex({wrap:FlexWrap.Wrap}){
+              ForEach(DISCOVER_NETWORKS,(network:string)=>{
+                FilterChip({label:network,selected:this.discoverNetworkDraft.split(',').includes(network),onSelect:()=>{this.discoverNetworkDraft=filterDraftToggle(this.discoverNetworkDraft,network);}})
+              },(network:string)=>network)
+            }.width('100%')
+          }
+          Row({space:8}){
+            Button('清空筛选').layoutWeight(1).height(40).backgroundColor($r('app.color.showly_muted_surface')).fontColor($r('app.color.showly_text')).onClick(()=>{this.discoverGenreDraft='';this.discoverNetworkDraft='';})
+            Button('应用筛选').layoutWeight(1).height(40).backgroundColor($r('app.color.showly_accent')).fontColor($r('app.color.showly_on_accent')).onClick(()=>{if(this.visualFilterCurrent()){this.applyDiscoverDraft();this.closeVisualFilters();}})
+          }.width('100%')
+        }
+      }.width('100%').padding(16)
+    }.width('100%').height('100%')
   }
 
   @Builder
@@ -4836,22 +4875,11 @@ struct Index {
           this.discoverModeButton('最近播出', 'recent')
           this.discoverModeButton(this.mediaMode === 'movie' ? '即将上映' : '即将播出', 'anticipated')
         }.width('100%')
-        Row(){QuietAction({label:this.discoverFiltersOpen?'收起筛选':'筛选',onTap:()=>{this.discoverFiltersOpen=!this.discoverFiltersOpen;}});Blank();QuietAction({label:this.discoverBusy?'加载中…':'刷新榜单',available:!this.discoverBusy&&!this.setupBusy,onTap:()=>{this.loadDiscover(this.discoverPage,true);}})}.width('100%')
-        if(this.discoverFiltersOpen||(this.discoverOptions.hideCollection&&(!this.ready||(this.hasAccount()&&!this.displayCloud())))){
-        TextInput({placeholder:'类型代码，逗号分隔',text:this.discoverGenreDraft})
-          .onChange((value: string) => { this.discoverGenreDraft = value; })
-        Text(DISCOVER_GENRES.join(', ')).fontSize(11).width('100%')
-        if (this.mediaMode === 'show') {
-          TextInput({placeholder:'电视网代码，逗号分隔',text:this.discoverNetworkDraft})
-            .onChange((value: string) => { this.discoverNetworkDraft = value; })
-          Text(DISCOVER_NETWORKS.join(', ')).fontSize(11).width('100%')
-        }
-        Row({space:8}) {
-          Button('应用筛选').layoutWeight(1).onClick(() => { this.applyDiscoverDraft(); })
-          Button(this.discoverOptions.hideCollection ? '显示已收藏' : '隐藏已收藏').layoutWeight(1)
-            .onClick(() => { this.applyDiscover({mode:this.discoverMode,genres:this.discoverOptions.genres,networks:this.discoverOptions.networks,hideCollection:!this.discoverOptions.hideCollection}); })
+        Row({space:4}){
+          FilterChip({label:'类型 '+(this.discoverOptions.genres.length||''),selected:this.discoverOptions.genres.length>0,onSelect:()=>{this.openVisualFilter('discover');}})
+          if(this.mediaMode==='show'){FilterChip({label:'电视网 '+(this.discoverOptions.networks.length||''),selected:this.discoverOptions.networks.length>0,onSelect:()=>{this.openVisualFilter('discover');}})}
+          FilterChip({label:this.discoverOptions.hideCollection?'隐藏已收藏':'全部影视',selected:this.discoverOptions.hideCollection,onSelect:()=>{this.applyDiscover({mode:this.discoverMode,genres:this.discoverOptions.genres,networks:this.discoverOptions.networks,hideCollection:!this.discoverOptions.hideCollection});}})
         }.width('100%')
-        }
         if(this.discoverStatus){Text(this.discoverStatus).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')}
         if (this.discoverOptions.hideCollection && (!this.ready || (this.hasAccount() && !this.displayCloud()))) {
           Text('个人库尚未核对，收藏筛选暂不可用；可选择显示已收藏查看公共榜单。').fontSize(12).width('100%')
@@ -5550,6 +5578,7 @@ struct Index {
   }
 
   private chooseProgressMode(mode: string): void {
+    this.closeVisualFilters();
     this.watchSelection.clear();
     if (!progressTabs(this.mediaMode).includes(mode)) { return; }
     this.progressMode = mode;
@@ -5582,18 +5611,12 @@ struct Index {
 
   @Builder
   nextFilterButton(label: string, filter: string) {
-    Button(label).layoutWeight(1).fontSize(12).enabled(!this.progressPrefsBusy)
-      .backgroundColor(this.progressFilterSelected(filter) ? $r('app.color.showly_accent') : $r('app.color.showly_muted_surface'))
-      .fontColor(this.progressFilterSelected(filter) ? $r('app.color.showly_on_accent') : $r('app.color.showly_text'))
-      .onClick(() => { this.changeProgressFilter(filter); })
+    Column(){FilterChip({label:label,selected:this.progressFilterSelected(filter),available:!this.progressPrefsBusy,onSelect:()=>{this.changeProgressFilter(filter);}})}.layoutWeight(1)
   }
 
   @Builder
   progressOptionButton(label: string, key: string, value: string, selected: boolean) {
-    Button(label).layoutWeight(1).fontSize(12).enabled(!this.progressPrefsBusy)
-      .backgroundColor(selected ? $r('app.color.showly_accent') : $r('app.color.showly_muted_surface'))
-      .fontColor(selected ? $r('app.color.showly_on_accent') : $r('app.color.showly_text'))
-      .onClick(() => { this.editProgressOption(key, value); })
+    Column(){FilterChip({label:label,selected:selected,available:!this.progressPrefsBusy,onSelect:()=>{this.editProgressOption(key,value);}})}.layoutWeight(1)
   }
 
   @Builder
@@ -5639,7 +5662,7 @@ struct Index {
       if (this.progressPrefs.sort==='userRating') {
         Text(this.collectionRatingStatus || (this.signedIn ? '未评分影视排在末尾。' : '登录后读取个人评分；未评分排在末尾。')).fontSize(12).width('100%')
       }
-    }.width('100%').padding(10).borderRadius(10).backgroundColor($r('app.color.showly_surface'))
+    }.width('100%')
   }
 
   private progressFlag(item: Media): ProgressFlag | undefined {
@@ -5653,7 +5676,7 @@ struct Index {
       Column({ space: 4 }) {
         Button(this.progressMenuId === item.id ? '收起操作' :
           this.isHidden(item) ? '更多 · 已隐藏' : this.progressFlag(item)?.held ? '更多 · 暂缓中' : this.progressFlag(item)?.pinned ? '更多 · 置顶' : '更多')
-          .fontSize(12).onClick(() => { this.progressMenuId = this.progressMenuId === item.id ? '' : item.id; })
+          .fontSize(12).height(36).backgroundColor(Color.Transparent).fontColor($r('app.color.showly_secondary')).onClick(() => { this.progressMenuId = this.progressMenuId === item.id ? '' : item.id; })
         if (this.progressMenuId === item.id) {
           Row({ space: 4 }) {
             if (!this.isHidden(item)) {
@@ -5721,7 +5744,6 @@ struct Index {
           if (this.presentationStatus) { Text(this.presentationStatus).fontSize(12).width('100%') }
           if (this.repairStatus) { Text(this.repairStatus).fontSize(12).width('100%') }
       this.librarySyncNotice()
-      if (this.progressOptions) { this.progressOptionsView() }
       if (this.nextStatus && this.nextStatus!=='观看状态已更新。' && !this.localBusy && !this.cloudBusy) { Text(this.nextStatus).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%') }
       Row({ space: 4 }) {
         this.nextFilterButton('全部', 'all')
@@ -6088,22 +6110,6 @@ struct Index {
         if (this.calendarStatus) { Text(this.calendarStatus).fontSize(12).width('100%') }
         if(this.progressSearchOpen||this.movieProgressQuery){TextInput({ placeholder: '筛选电影', text: this.movieProgressQuery }).height(40)
           .onChange((value: string) => { this.movieProgressQuery = value; this.movieProgressPage = 1; })}
-        if(this.progressOptions){
-        Row({ space: 4 }) {
-          this.movieSortButton('添加时间', 'added')
-          this.movieSortButton('片名', 'title')
-          this.movieSortButton('上映日期', 'newest')
-        }.width('100%')
-        Row({ space: 4 }) {
-          this.movieSortButton('时长', 'runtime')
-          this.movieSortButton('公众评分', 'rating')
-          this.movieSortButton('个人评分', 'userRating')
-          this.movieSortButton('随机', 'random')
-        }.width('100%')
-        Button(this.movieProgressOptions.descending ? '降序' : '升序').fontSize(12)
-          .enabled(!this.progressPrefsBusy)
-          .onClick(() => { this.setMovieProgressSort(this.movieProgressOptions.sort, !this.movieProgressOptions.descending); })
-        }
         if (this.progressOptionStatus) { Text(this.progressOptionStatus).fontSize(12).width('100%') }
         if (!this.movieCalendarCurrent()) {
           Text('上映资料尚未就绪，请刷新。').fontSize(13).width('100%')
@@ -6141,6 +6147,38 @@ struct Index {
   }
 
   @Builder
+  progressFilterSheet(){
+    Scroll(){
+      Column({space:12}){
+        Text('筛选与排序').fontSize(22).fontWeight(FontWeight.Bold).width('100%')
+        if(this.visualFilterCurrent()&&this.tab==='progress'&&this.progressMode==='next'){
+          if(this.mediaMode==='show'){this.progressOptionsView()}
+          else{
+        Row({ space: 4 }) {
+          this.movieSortButton('添加时间', 'added')
+          this.movieSortButton('片名', 'title')
+          this.movieSortButton('上映日期', 'newest')
+        }.width('100%')
+        Row({ space: 4 }) {
+          this.movieSortButton('时长', 'runtime')
+          this.movieSortButton('公众评分', 'rating')
+          this.movieSortButton('个人评分', 'userRating')
+          this.movieSortButton('随机', 'random')
+        }.width('100%')
+        Button(this.movieProgressOptions.descending ? '降序' : '升序').fontSize(12)
+          .enabled(!this.progressPrefsBusy)
+          .onClick(() => { this.setMovieProgressSort(this.movieProgressOptions.sort, !this.movieProgressOptions.descending); })
+
+          }
+          QuietAction({label:this.progressWatchMode==='ask'?'观看日期：每次询问':'观看日期：现在',onTap:()=>{if(this.visualFilterCurrent()){this.toggleWatchMode();}}})
+          if(this.progressOptionStatus){Text(this.progressOptionStatus).fontSize(12).width('100%')}
+          Button('完成').width('100%').height(40).onClick(()=>{this.closeVisualFilters();})
+        }
+      }.width('100%').padding(16)
+    }.width('100%').height('100%')
+  }
+
+  @Builder
   progressHeader() {
     Column({space:4}){
       Row({space:4}){
@@ -6153,14 +6191,11 @@ struct Index {
       }.width('100%')
       if(this.progressMode==='next'){
         Row({space:4}){
-          QuietAction({label:this.progressOptions?'收起筛选':'筛选与排序',onTap:()=>{this.progressOptions=!this.progressOptions;}})
+          FilterChip({label:'筛选与排序',selected:false,onSelect:()=>{this.openVisualFilter('progress');}})
           Blank()
           QuietAction({label:this.localBusy||this.cloudBusy?'更新中…':'刷新',available:this.mediaMode==='movie'?(!this.calendarBusy&&!this.cloudBusy&&!this.syncBusy&&!this.saving):(this.episodeReady&&!this.localBusy&&!this.cloudBusy&&!this.syncBusy&&!this.backupBusy),onTap:()=>{if(this.mediaMode==='movie'){this.refreshPage();}else if(this.signedIn){this.requestObservation();}else{this.loadNextShows();}}})
           QuietAction({label:'同步',onTap:()=>{this.navigate('account');}})
         }.width('100%')
-        if(this.progressOptions){
-          QuietAction({label:this.progressWatchMode==='ask'?'观看日期：每次询问':'观看日期：现在',onTap:()=>{this.toggleWatchMode();}})
-        }
         if(this.progressOptionStatus){Text(this.progressOptionStatus).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')}
       }
     }.width('100%')
@@ -6689,7 +6724,7 @@ struct Index {
 
   private chooseCollection(filter: string): void {
     if (this.collectionFilter !== filter) {
-      this.collectionOptionsOpen = false;
+      this.closeVisualFilters();
       this.collectionSearchOpen = false;
       this.resetCollection();
       this.collectionFilter = filter;
@@ -6835,15 +6870,13 @@ struct Index {
   }
   @Builder
   collectionRuleControls() {
-    Button(this.collectionOptionsOpen?'收起筛选':'排序与筛选 · '+this.collectionStatusLabel()).fontSize(12).height(32)
-      .backgroundColor($r('app.color.showly_muted_surface')).fontColor($r('app.color.showly_text'))
-      .onClick(() => {
-        this.collectionOptionsOpen = !this.collectionOptionsOpen;
-        if(this.collectionOptionsOpen){this.requestPresentation();}
-      })
-    // A lazy-list header can be detached and recycled; do not attach an
-    // overlay lifecycle to it. Mount ordinary controls only after user action.
-    if(this.collectionOptionsOpen){this.collectionFilterPanel()}
+    Row(){FilterChip({label:'排序与筛选 · '+this.collectionStatusLabel(),selected:this.collectionHasFilters(),onSelect:()=>{this.openVisualFilter('collection');}});Blank()}.width('100%')
+  }
+  @Builder
+  collectionFilterSheet(){
+    Scroll(){
+      if(this.visualFilterCurrent()&&this.tab==='library'&&this.collectionFilter!=='lists'){this.collectionFilterPanel()}
+    }.width('100%').height('100%')
   }
 
   @Builder
@@ -6952,14 +6985,7 @@ struct Index {
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
           ForEach(group.rows, (row: PersonalLibraryRow) => {
             Column({ space: 6 }) {
-              if (this.artwork(row.media)) {
-                ArtworkImage({uri:this.artwork(row.media),widthValue:'100%',ratio:2/3,corner:10,onFailure:(uri: string)=>{this.artworkFailed(row.media,uri);}})
-              } else {
-                Column() {
-                  Text('海报').fontSize(13).fontColor($r('app.color.showly_secondary'))
-                }.width('100%').aspectRatio(0.667).justifyContent(FlexAlign.Center)
-                  .backgroundColor($r('app.color.showly_placeholder')).borderRadius(10)
-              }
+              ArtworkImage({uri:this.artwork(row.media),widthValue:'100%',ratio:2/3,corner:4,onFailure:(uri:string)=>{this.artworkFailed(row.media,uri);}})
               Text(this.displayLabel(row.media)).fontSize(14).maxLines(2)
                 .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
               Text(businessLibraryLabel(row)).fontSize(11).width('100%')
@@ -7099,6 +7125,7 @@ struct Index {
     this.loadDetailRating(item); this.loadDetailFanart(item); this.loadDetailSummary(item);
   }
   private closeDetail(preserveRelated:boolean=false): void {
+    this.closeVisualFilters();
     this.gallerySheetOpen=false;
     this.commentSheetOpen=false;
     this.closeRating();
@@ -7133,6 +7160,7 @@ struct Index {
     this.openDetail(previous).then(()=>{const revision=this.detailRevision;this.getUIContext().postFrameCallback(new RestoreScrollFrame(()=>{if(revision===this.detailRevision&&this.selectedMedia?.id===previous.id){try{this.detailScroller.scrollTo({xOffset:0,yOffset:offset,animation:false});}catch(error){}}}));});return true;
   }
   onBackPress(): boolean {
+    if(this.progressOptions||this.collectionOptionsOpen||this.discoverFiltersOpen){this.closeVisualFilters();return true;}
     if(this.gallerySheetOpen){this.gallerySheetOpen=false;return true;}
     if(this.commentSheetOpen){this.commentSheetOpen=false;return true;}
     if(this.ratingSheetOpen){this.closeRating();return true;}
@@ -7236,6 +7264,7 @@ struct Index {
   private async changeMediaMode(mode: string): Promise<void> {
     this.watchSelection.clear();
     if (this.modeBusy || this.selectedMedia || (mode !== 'show' && mode !== 'movie') || mode === this.mediaMode) { return; }
+    this.closeVisualFilters();
     this.modeBusy = true;
     try {
       this.captureCollectionView();
@@ -7279,6 +7308,7 @@ struct Index {
   }
 
   private navigate(value: string): void {
+    this.closeVisualFilters();
     if(this.manualRunning&&value!=='cloud'){this.manualSignal.cancel();}
     this.watchSelection.clear();
     if (value==='search' || value==='account' || value==='cloud' || value==='statistics') { this.rememberScroll(); }
@@ -7330,17 +7360,17 @@ struct Index {
         onPosterFailure:(uri:string)=>{this.artworkFailed(item,uri);},
         onFanartFailure:(uri:string)=>{if(this.detailFanart.failed(item.id,uri)){this.detailOwner.artwork(this.detailOwner.token(),'',false,'背景图读取失败');this.publishDetail();}}})
       if(isTraktMedia(item)){
-        Row({space:6}){Button('海报图库').fontSize(12).layoutWeight(1).onClick(()=>{this.openMediaGallery(item,'poster');});Button('背景图图库').fontSize(12).layoutWeight(1).onClick(()=>{this.openMediaGallery(item,'fanart');})}.width('100%')
+        Row({space:6}){QuietAction({label:'海报图库',onTap:()=>{this.openMediaGallery(item,'poster');}});QuietAction({label:'背景图图库',onTap:()=>{this.openMediaGallery(item,'fanart');}});Blank()}.width('100%')
         this.mediaStateView(item)
         ForEach([JSON.stringify([this.currentProgressScope(),item.id,this.detailRevision])],(_key:string)=>{
           CustomListsPage({scope:this.currentProgressScope(),client:this.clientId,language:this.presentationLanguage,manage:true,selectedItem:item,writable:()=>!this.hasAccount()||!!this.activeCloud(),
             current:()=>this.pageVisible&&this.selectedMedia?.id===item.id&&JSON.stringify([this.currentProgressScope(),item.id,this.detailRevision])===_key})
         },(key:string)=>key)
       }
-      if(item.kind==='show'){this.localEpisodesView(item)}
       DetailSummarySection({summary:this.detailUi.summary,kind:item.kind,overview:this.displayOverview(item,this.detailUi.summary?.overview??''),chinese:this.presentationLanguage==='zh',
         spoilers:this.detailUi.spoilers,ratingRevealed:this.detailUi.ratingRevealed,descriptionRevealed:this.detailUi.descriptionRevealed,
         onTranslate:()=>{this.translateDetail(item);},onToggle:(field:string)=>{this.toggleDetailSpoiler(item,field);},onReveal:(field:string)=>{this.revealDetail(field);}})
+      if(item.kind==='show'){this.localEpisodesView(item)}
       ForEach([JSON.stringify([this.currentSearchAccount(),item.id,this.detailRevision])],(_key:string)=>{
         if(this.watchOptions.enabled){ForEach([this.watchOptions.region+':'+this.watchCredentialVersion],(_regionKey:string)=>{StreamingSection({item:item,client:this.clientId,region:this.watchOptions.region,version:this.watchCredentialVersion})},(k:string)=>k)}
         if(item.kind==='movie'){MovieSeriesSection({item:item,client:this.clientId,language:this.presentationLanguage,repository:this.presentation,member:(movie:Media)=>{const r=this.detailLibraryRow(movie);return r?.watched?'已观看':r?.queued?'待看':'未收藏';},onOpen:(movie:Media)=>{this.openRelatedDetail(movie);}})}
@@ -7348,8 +7378,10 @@ struct Index {
         DetailRelatedSection({item:item,client:this.clientId,scope:this.currentSearchAccount(),cacheDir:this.context().filesDir,repository:this.presentation,
           hiddenKey:this.hiddenVersion('show'),onOpen:(related:Media)=>{this.openRelatedDetail(related);}})
       },(key:string)=>key)
-      Button('评论').fontSize(14).enabled(!!this.clientId).onClick(()=>{this.openComments({kind:item.kind,id:Number(item.id.substring(item.kind.length+1)),label:this.displayTitle(item)});})
-      Button('我的评分').fontSize(14).enabled(!!this.currentProgressScope()&&!this.syncBusy&&!this.cloudBusy).onClick(()=>{this.openRating(item.kind,Number(item.id.substring(item.kind.length+1)),this.displayTitle(item));})
+      Row({space:8}){
+        QuietAction({label:'评论',available:!!this.clientId,onTap:()=>{this.openComments({kind:item.kind,id:Number(item.id.substring(item.kind.length+1)),label:this.displayTitle(item)});}})
+        QuietAction({label:'我的评分',available:!!this.currentProgressScope()&&!this.syncBusy&&!this.cloudBusy,onTap:()=>{this.openRating(item.kind,Number(item.id.substring(item.kind.length+1)),this.displayTitle(item));}})
+      }.width('100%')
       if(this.detailUi.ratingBusy){LoadingProgress().width(24).height(24)}
       if(this.detailUi.rating!==undefined){Text('我的评分：'+this.detailUi.rating+' / 10').fontSize(15).width('100%')}
       if(this.detailUi.ratingStatus){Text(this.detailUi.ratingStatus).fontSize(12).width('100%')}
@@ -7696,7 +7728,10 @@ struct Index {
       }.padding({ left: 12, right: 12, top: 4, bottom: 4 }).width('100%')
         .backgroundColor($r('app.color.showly_surface')) }
     }.width('100%').height('100%').backgroundColor($r('app.color.showly_background'))
-      .bindSheet($$this.ratingSheetOpen,this.ratingSheet(),{height:SheetSize.MEDIUM,showClose:true})
+      .bindSheet($this.progressOptions,this.progressFilterSheet(),{height:SheetSize.LARGE,showClose:true})
+      .bindSheet($this.discoverFiltersOpen,this.discoverFilterSheet(),{height:SheetSize.LARGE,showClose:true})
+      .bindSheet($this.collectionOptionsOpen,this.collectionFilterSheet(),{height:SheetSize.LARGE,showClose:true})
+      .bindSheet($this.ratingSheetOpen,this.ratingSheet(),{height:SheetSize.MEDIUM,showClose:true})
       .bindSheet($$this.commentSheetOpen,this.commentSheet(),{height:SheetSize.LARGE,showClose:true})
       .bindSheet($$this.gallerySheetOpen,this.gallerySheet(),{height:SheetSize.LARGE,showClose:true})
   }

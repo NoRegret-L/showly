@@ -23,3 +23,19 @@ export struct QuietAction {
       .enabled(this.available).accessibilityText(this.label).onClick(()=>{this.onTap();})
   }
 }
+
+// Outlined Android-style filter chip. No business state is owned here.
+@Component
+export struct FilterChip {
+  @Prop label:string='';
+  @Prop selected:boolean=false;
+  @Prop available:boolean=true;
+  onSelect:()=>void=()=>{};
+  build(){
+    Button(this.label).fontSize(12).height(36).margin({right:4,bottom:4}).padding({left:8,right:8})
+      .backgroundColor(this.selected?$r('app.color.showly_muted_surface'):Color.Transparent)
+      .fontColor(this.selected?$r('app.color.showly_accent'):$r('app.color.showly_secondary'))
+      .border({width:1,color:this.selected?$r('app.color.showly_accent'):$r('app.color.showly_line')})
+      .enabled(this.available).accessibilityText(this.label).onClick(()=>{this.onSelect();})
+  }
+}
