@@ -20,7 +20,7 @@ export struct SyncStatusPanel {
   @State backgroundEnabled: boolean = false;
   @State backgroundExpiry: number = 0;
   @State backgroundVerified: number = 0;
-  @State runStatus?: SyncRunRecord;
+  @State runStatus?: SyncRunRecord = undefined;
   @State hours: number = 0;
   @State wake: number = 0;
   @State scheduleStatus: string = '';

@@ -140,7 +140,7 @@ export async function syncSelectedMedia(store: MediaStore, binding: EpisodeStore
     const checked = await confirmPending(store, binding, session, uuid, selected.domain, selected.id, prior);
     return { message: checked.message, verified: checked.verified };
   }
-  const fresh = await buildMediaPreview(binding, session, records, uuid, store);
+  const fresh = await buildMediaPreview(binding, session, records, uuid, store, selected.id);
   const row = fresh.rows.find((item: MediaDifference) => item.id === selected.id && item.domain === selected.domain);
   if (!row || row.local !== selected.local || row.remote !== selected.remote ||
       row.operation !== selected.operation || row.operationSeq !== selected.operationSeq) {

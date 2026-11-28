@@ -1,5 +1,5 @@
 name: HarmonyOS SDK traced dependency closure
-# Recheck exact Build 96 correction revision; no candidate is promoted without proof.
+# Build102: recheck native state defaults and target-scoped media review.
 on:
   push:
     branches: [harmonyos-bootstrap, harmonyos-build102]

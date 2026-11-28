@@ -126,6 +126,16 @@ jobs:
           hvigorw assembleHap --mode module -p module=entry@default -p product=default -p buildMode=debug --no-daemon --optimization-strategy=performance
           test -n "$(find entry/build -type f -name '*.hap' -print -quit)"
           echo "Verified closure build seconds=$(( $(date +%s)-start ))" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Save verified portable archive on this branch
+        if: steps.closure-portable.outcome == 'success' && steps.closure-build.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ${{ runner.temp }}/closure-sdk.tar.zst
+            ${{ runner.temp }}/closure-sdk.sha256
+            ${{ runner.temp }}/full.hap
+          key: ${{ steps.closure-pin.outputs.key }}
       - name: Clean failed candidate before full fallback
         if: steps.closure-build.outcome == 'failure'
         run: |

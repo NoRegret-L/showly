@@ -6,7 +6,7 @@ capturing inputs, union compatible graphs, then resume the original assertions.
 Compare to independent capture only AFTER this run. Unsupported calls or failed
 groups fall back to the real compiler. Nothing enters the release workflow.
 """
-import importlib.util,json,os,pathlib,shutil,subprocess,sys,tempfile,time
+import concurrent.futures,importlib.util,json,os,pathlib,shutil,subprocess,sys,tempfile,time
 here=pathlib.Path(__file__).resolve().parent
 root=here.parents[2]
 spec=importlib.util.spec_from_file_location("regressions",root/"harmonyos/tools/run_regressions.py")
@@ -27,8 +27,8 @@ def group_compile(projects):
             if globals_==g["globals"] and all(g["sources"].get(n,v)==v for n,v in sources.items()):
                 g["sources"].update(sources);g["roots"].update(roots);g["projects"].append(p);break
         else:groups.append({"globals":globals_,"sources":sources,"roots":roots,"projects":[p]})
-    for g in groups:
-        groups_count+=1
+    def compile_group(g):
+        group_hits=0
         with tempfile.TemporaryDirectory() as tmp:
             work=pathlib.Path(tmp)
             for n,v in g["sources"].items(): (work/n).write_bytes(v)
@@ -41,11 +41,19 @@ def group_compile(projects):
                         (p/"fallback").touch()
                     else:
                         for n in names: shutil.copyfile(work/n,p/"outputs"/n)
-                        hits+=1
+                        group_hits+=1
             except Exception as e:
                 print(f"one-pass group fallback: {e}",flush=True)
                 for p in g["projects"]: (p/"fallback").touch()
             for p in g["projects"]: (p/"done").touch()
+        return group_hits
+    # Groups have disjoint temporary output trees. Affinity is the resource
+    # bound; each group's fallback remains independent.
+    cpus=len(os.sched_getaffinity(0)) if hasattr(os,'sched_getaffinity') else (os.cpu_count() or 1)
+    workers=min(len(groups),cpus)
+    groups_count+=len(groups)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        hits+=sum(pool.map(compile_group,groups))
 assert len(suite.TESTS)==34 and len(set(suite.TESTS))==34
 SPECIALISTS=["test_custom_lists.py","test_statistics.py","test_list_persistence.py","test_ratings.py","test_people.py","test_availability.py","test_comments.py","test_gallery.py","test_sync_coordinator.py","test_observation_delta.py","test_sync_batch_index.py","test_sync_schedule.py","test_background_observation.py","test_startup_read_state.py","test_manual_sync.py","test_export_evidence.py","test_sync_merge_batch.py","test_sync_metadata_archive.py","test_archive_sync.py","test_sync_run_state.py"]
 specialists_mode='--specialists' in sys.argv[1:]

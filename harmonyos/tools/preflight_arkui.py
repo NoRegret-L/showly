@@ -32,6 +32,7 @@ for path in root.rglob("*.ets"):
         m=re.match(r"^\s*(?:(?:private|public|protected|async|static)\s+)+(\w+)\s*\(",line)
         if m and m.group(1) in reserved:errors.append(f"{path.name}:{n}: inherited ArkUI attribute {m.group(1)}")
     for n,line in enumerate(source.splitlines(),1):
+        if re.search(r"@State\b[^;\n]*\b\w+\?\s*:[^=;]+;\s*$",line):errors.append(f"{path.name}:{n}: optional @State requires explicit default")
         if re.search(r"\.bindSheet\(\$this\.",line):errors.append(f"{path.name}:{n}: single-dollar sheet binding")
 assert not errors,"\n".join(errors)
 print(f"ArkUI component preflight: {count} files, {len(reserved)} reserved methods, no collision")

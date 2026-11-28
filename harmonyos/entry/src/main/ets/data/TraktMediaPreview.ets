@@ -1,3 +1,4 @@
+import { reviewedRecords, reviewedMedia } from '../model/MediaReviewScope';
 import { TitleIntent } from '../model/TitleQuickState';
 import { Media } from '../model/Media';
 import { CommonEntry, classifyThreeWay } from '../model/ThreeWay';
@@ -60,7 +61,7 @@ function compareDomain(records: MediaRecord[], remote: Media[], domain: string):
 }
 
 export async function buildMediaPreview(store: EpisodeStore, session: TraktSession,
-  records: MediaRecord[], expectedUuid: string, mediaStore?: MediaStore): Promise<MediaPreview> {
+  records: MediaRecord[], expectedUuid: string, mediaStore?: MediaStore, targetId: string = ''): Promise<MediaPreview> {
   const account = await readSyncAccount(session);
   if (account.uuid !== expectedUuid || await store.boundAccount() !== expectedUuid) {
     throw new Error('Account mismatch');
@@ -69,8 +70,11 @@ export async function buildMediaPreview(store: EpisodeStore, session: TraktSessi
   const verified = await readSyncAccount(session);
   if (verified.uuid !== expectedUuid || await store.boundAccount() !== expectedUuid ||
       !traktAuth.isCurrent(session.clientId, session.generation)) { throw new Error('Account changed'); }
-  const rows = [...compareDomain(records, snapshot.watchedMovies, 'movie'),
-    ...compareDomain(records, snapshot.watchlist, 'watchlist')];
+  // The full account/activity observation and baseline validation remain mandatory.
+  // Only the selected title and its watchlist companion require operation lookups.
+  const reviewed=reviewedRecords(records,targetId);
+  const rows = [...compareDomain(reviewed, reviewedMedia(snapshot.watchedMovies,targetId), 'movie'),
+    ...compareDomain(reviewed, reviewedMedia(snapshot.watchlist,targetId), 'watchlist')];
   const movies = mediaStore ? await mediaStore.commonStates(expectedUuid, 'movie') : new Map<string, CommonEntry>();
   const watchlist = mediaStore ? await mediaStore.commonStates(expectedUuid, 'watchlist') : new Map<string, CommonEntry>();
   for (const row of rows) {
