@@ -141,3 +141,30 @@ for(let round=0;round<300;round++){
 console.log('Build112: 300 layout cycles, 393/10k identity coverage, last-row width and tablet choices passed (host model)');
 """)
     subprocess.run(["node","grid.cjs"],cwd=work,check=True)
+
+# Exercise the production adapter and dependency index, not an ordinal-only oracle.
+assert "new GridScrollRows(" in p and p.count("new GridScrollRows(")==2
+with tempfile.TemporaryDirectory() as tmp:
+    work=Path(tmp)
+    for name in ("ScrollAnchor","RowDependencies","GridLayout"):
+        shutil.copyfile(root.parent/"model"/(name+".ets"),work/(name+".ts"))
+    subprocess.run(["tsc","--strict","--target","ES2020","--module","commonjs","ScrollAnchor.ts","RowDependencies.ts","GridLayout.ts"],cwd=work,check=True)
+    (work/"anchor.cjs").write_text("""
+const a=require('node:assert/strict'),{GridScrollRows,captureAnchor,resolveAnchor,ScrollAnchors}=require('./ScrollAnchor'),{RowDependencies}=require('./RowDependencies');
+for(let i=0;i<300;i++){
+ const ids=Array.from({length:i%2?393:10000},(_,n)=>'show:'+n),deps=new RowDependencies();
+ let rows=[];const regroup=(span)=>{rows=[];for(let n=0;n<ids.length;n+=span)rows.push(ids.slice(n,n+span));deps.rebuild(rows.map(r=>r.join(',')),rows);};
+ const source=new GridScrollRows(()=>rows.length,n=>rows[n][0],id=>deps.affected([id])[0]??-1);
+ regroup(3);const at=1+i%rows.length,scope='account-A:discover';
+ const anchor=captureAnchor(scope,source,at,17);
+ const store=new ScrollAnchors();store.save('discover',anchor);
+ regroup(i%2?6:1);const target=resolveAnchor(anchor,scope,source);
+ a(rows[target.index-1].includes(anchor.id));a.equal(target.offset,17);
+ a.equal(resolveAnchor(anchor,'account-B:discover',source),undefined);
+ a.equal(store.pending('discover','account-B:discover'),undefined);
+ a.equal(source.idAt(-1),'');a.equal(source.idAt(rows.length),'');
+ a.equal(source.indexOfId(''),-1);
+}
+console.log('Build112: production GridScrollRows, reverse media identity, offsets and account fences 300 cycles passed');
+""")
+    subprocess.run(["node","anchor.cjs"],cwd=work,check=True)

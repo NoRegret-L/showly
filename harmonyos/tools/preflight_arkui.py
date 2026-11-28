@@ -26,6 +26,10 @@ for path in root.rglob("*.ets"):
     source=path.read_text()
     for n,line in enumerate(source.splitlines(),1):
         if re.search(r"^\s*for\s*\(\s*(?:const|let|var)\s*\[",line):errors.append(f"{path.name}:{n}: ArkTS destructuring loop declaration")
+    # ArkTS rejects untyped object literals returned through a union.
+    if path.name=="Index.ets":
+        scroll=source.split("private scrollSource(",1)[-1].split("private scrollController(",1)[0]
+        if re.search(r"return\s*\{",scroll):errors.append(f"{path.name}: scrollSource requires a named ScrollRows implementation")
     if not re.search(r"@Component(?:V2)?\b",source):continue
     count+=1
     for n,line in enumerate(source.splitlines(),1):

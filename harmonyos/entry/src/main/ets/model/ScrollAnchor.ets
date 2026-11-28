@@ -5,6 +5,19 @@ export interface ScrollRows {
   idAt(index: number): string;
   indexOfId(id: string): number;
 }
+// Explicit ArkTS class, rather than a contextual object literal returned as
+// ScrollRows | undefined. Use the live committed row source without copying.
+export class GridScrollRows implements ScrollRows {
+  private count:()=>number;
+  private first:(index:number)=>string;
+  private lookup:(id:string)=>number;
+  constructor(count:()=>number,first:(index:number)=>string,lookup:(id:string)=>number){
+    this.count=count;this.first=first;this.lookup=lookup;
+  }
+  totalCount():number{return this.count();}
+  idAt(index:number):string{return index>=0&&index<this.count()?this.first(index):'';}
+  indexOfId(id:string):number{return id?this.lookup(id):-1;}
+}
 export interface ScrollAnchor {
   context: string;
   id: string;

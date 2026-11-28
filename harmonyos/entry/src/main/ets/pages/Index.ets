@@ -51,7 +51,7 @@ import { DetailEpisodeList } from './DetailEpisodeList';
 import { EpisodeRowsOwner, EpisodeDisplayRow } from '../model/EpisodeRowsOwner';
 import { ListDiffInput } from '../model/ListDiff';
 import { FrameCallback, LengthMetrics } from '@kit.ArkUI';
-import { ScrollRows, ScrollAnchor, ScrollAnchors, captureAnchor, resolveAnchor } from '../model/ScrollAnchor';
+import { ScrollRows, GridScrollRows, ScrollAnchor, ScrollAnchors, captureAnchor, resolveAnchor } from '../model/ScrollAnchor';
 import { discoverGridSpan, collectionGridSpan, gridEmptySlots, wideGrid, validTabletColumns } from '../model/GridLayout';
 import { ReadCancel, ReadCancelled } from '../model/ReadFlight';
 import { common } from '@kit.AbilityKit';
@@ -2046,7 +2046,7 @@ struct Index {
   }
   private scrollSource(slot: string): ScrollRows | undefined {
     switch (slot) {
-      case 'discover': return {totalCount:()=>this.discoverRows.totalCount(),idAt:(index:number)=>this.discoverRows.getData(index)?.[0]?.media.id??'',indexOfId:(id:string)=>this.discoverRows.indexOfDependency(id)};
+      case 'discover': return new GridScrollRows(()=>this.discoverRows.totalCount(),(index:number)=>this.discoverRows.getData(index)?.[0]?.media.id??'',(id:string)=>this.discoverRows.indexOfDependency(id));
       case 'search': return this.searchRows;
       case 'show': return this.showRows;
       case 'movie': return this.movieRowsSource;
@@ -2055,7 +2055,7 @@ struct Index {
       case 'movieCalendar': return this.movieCalendarRows;
       case 'library': {
         const source=this.collectionRowsSource();
-        return {totalCount:()=>source.totalCount(),idAt:(index:number)=>source.getData(index)?.rows[0]?.media.id??'',indexOfId:(id:string)=>source.indexOfDependency(id)};
+        return new GridScrollRows(()=>source.totalCount(),(index:number)=>source.getData(index)?.rows[0]?.media.id??'',(id:string)=>source.indexOfDependency(id));
       }
       default: return undefined;
     }
@@ -2199,7 +2199,7 @@ struct Index {
   private updateCacheLifecycle(): void {
     const route=this.pageVisible ? this.viewScope() : '';
     const account=this.currentSearchAccount();
-    if (this.scrollAccount!==account) { this.scrollAccount=account; this.scrollAnchors.clear(); this.scrollIndices.clear(); this.scrollScheduled=undefined; }
+    if (this.scrollAccount!==account) { this.scrollAccount=account; this.scrollAnchors.clear(); this.scrollIndices.clear(); this.scrollScheduled=undefined; this.gridPendingSlot=''; }
     if (!this.cacheLifecycle.transition(route,account)) { return; }
     this.pageWorks.transition(this.pageOwnerSlot(),route,account);
     this.cancelPresentationReads();
