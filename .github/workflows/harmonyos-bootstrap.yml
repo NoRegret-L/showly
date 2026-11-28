@@ -1,8 +1,8 @@
-name: HarmonyOS preview CI and release
+name: HarmonyOS Node24 isolated CI
 
 on:
   push:
-    branches: [harmonyos-bootstrap, harmonyos-build111]
+    branches: [harmonyos-ci-node24-probe]
     paths:
       - '.github/workflows/harmonyos-bootstrap.yml'
       - 'harmonyos/**'
@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           sparse-checkout: harmonyos
@@ -77,7 +77,7 @@ jobs:
       - name: Restore independently pinned SDK candidate
         if: steps.closure-pin.outputs.key != ''
         id: closure-cache
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: |
             ${{ runner.temp }}/closure-sdk.tar.zst
@@ -131,7 +131,7 @@ jobs:
       - name: Save verified portable archive on this branch
         if: steps.closure-portable.outputs.kind == 'portable' && steps.closure-build.outcome == 'success'
         continue-on-error: true
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: |
             ${{ runner.temp }}/closure-sdk.tar.zst
@@ -146,7 +146,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/closure-native"
       - name: Check out pinned SDK setup
         if: steps.closure-build.outcome != 'success'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: ErBWs/setup-ohos
           ref: 4dbb63025116eb6165ceac58a4bf47cbdc5ac721
@@ -233,7 +233,7 @@ jobs:
 
       - name: Upload experimental HAP
         if: ${{ inputs.mode == 'build' || hashFiles('harmonyos/build-profile.json5') != '' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: experimental-hap-${{ github.sha }}
           path: |
@@ -249,7 +249,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -280,17 +280,17 @@ jobs:
 
           echo '34 historical regressions and custom-list, statistics, list persistence, rating and people specialist gates passed' >> "$GITHUB_STEP_SUMMARY"
 
-  publish-preview:
+  package-preview-check:
     needs: [verify, regressions]
-    if: ${{ github.event_name == 'push' && github.repository == 'NoRegret-L/showly' && (github.ref == 'refs/heads/harmonyos-bootstrap' || github.ref == 'refs/heads/harmonyos-build111') }}
+    if: ${{ github.repository == 'NoRegret-L/showly' && github.ref == 'refs/heads/harmonyos-ci-node24-probe' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
       actions: read
     steps:
       - name: Check out exact built revision
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -325,49 +325,13 @@ jobs:
             --output "$RUNNER_TEMP/release" \
             --commit "$GITHUB_SHA" --run "$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
 
-      - name: Publish verified preview assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.prepare.outputs.tag }}
-        run: |
-          set -euo pipefail
-          [[ "$TAG" =~ ^harmonyos-v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?-b[1-9][0-9]*$ ]]
-          cd "$RUNNER_TEMP/release"
-          # Never overwrite or move an existing release/tag. A retry after a
-          # failed draft requires maintainer inspection, not automatic cleanup.
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::Release already exists. Inspect it; increment versionCode for a new build."
-            exit 1
-          fi
-          # A stale run must not create tags on an advanced branch tip.
-          [[ "$GITHUB_REF_NAME" == harmonyos-bootstrap || "$GITHUB_REF_NAME" == harmonyos-build111 ]]
-          head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq '.object.sha')"
-          [[ "$head" == "$GITHUB_SHA" ]] || { echo "::error::Branch advanced during verification; build the current tip."; exit 1; }
-          echo "Release phase: inspect exact tag"
-          if ! existing="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha' 2>"$RUNNER_TEMP/tag-error")"; then
-            cat "$RUNNER_TEMP/tag-error"
-            grep -q 'HTTP 404' "$RUNNER_TEMP/tag-error" || { echo "::error::Tag lookup failed (not a missing tag)"; exit 1; }
-            echo "Release phase: create exact tag"
-            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-              -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" >/dev/null || { echo "::error::Tag creation denied or failed; inspect repository tag rules and Actions token access"; exit 1; }
-            existing="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')"
-          fi
-          [[ "$existing" == "$GITHUB_SHA" ]] || { echo "::error::Tag points to another commit"; exit 1; }
-          echo 'Release phase: create verified draft and upload assets'
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
-            --title "Showly HarmonyOS $TAG (unsigned preview)" --notes-file release-notes.md \
-            "showly-$TAG-unsigned.hap" SHA256SUMS.txt release-info.json
-          echo 'Release phase: inspect uploaded asset integrity'
-          release_id="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)"
-          [[ "$release_id" =~ ^[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets?per_page=100" > remote-assets.json
-          for file in "showly-$TAG-unsigned.hap" SHA256SUMS.txt release-info.json; do
-            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
-            size="$(stat -c%s "$file")"
-            jq -e --arg file "$file" --arg digest "$digest" --argjson size "$size" \
-              '[.[] | select(.name == $file and .state == "uploaded" and .digest == $digest and .size == $size)] | length == 1' \
-              remote-assets.json >/dev/null
-          done
-          echo 'Release phase: publish verified draft'
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
-          echo "[Unsigned preview release](https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload dry-run release package (no Release or tag writes)
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: node24-preview-package-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/release/*.hap
+            ${{ runner.temp }}/release/SHA256SUMS.txt
+            ${{ runner.temp }}/release/release-info.json
+          compression-level: 0
+          if-no-files-found: error

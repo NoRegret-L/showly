@@ -1,8 +1,8 @@
-name: HarmonyOS SDK traced dependency closure
+name: HarmonyOS Node24 isolated SDK closure
 # Build107: root-level filter lifecycle regression and independent native closure verification.
 on:
   push:
-    branches: [harmonyos-bootstrap, harmonyos-build111]
+    branches: [harmonyos-ci-node24-probe]
     paths: ['.github/workflows/harmonyos-sdk-closure-probe.yml']
   workflow_dispatch:
 permissions:
@@ -15,7 +15,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           sparse-checkout: harmonyos
@@ -114,20 +114,20 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/closure-proof/source"
           printf '%s\n' "closure-6.1.1.280-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}" > "$RUNNER_TEMP/closure-proof/key"
       - name: Upload independent closure proof
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: sdk-closure-proof-${{ github.sha }}
           path: ${{ runner.temp }}/closure-proof/
           if-no-files-found: error
       - name: Upload portable SDK archive for exact future cross-branch restoration
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: sdk-portable-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/closure-sdk.tar.zst
           compression-level: 0
           if-no-files-found: error
       - name: Save exact candidate for remote restore experiment
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: |
             ${{ runner.temp }}/closure-sdk.tar.zst
@@ -139,7 +139,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           sparse-checkout: harmonyos
@@ -154,7 +154,7 @@ jobs:
       - name: Start remote cache timer
         run: date +%s%N > "$RUNNER_TEMP/cache-start"
       - name: Restore exact candidate
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: |
             ${{ runner.temp }}/closure-sdk.tar.zst
@@ -199,12 +199,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           sparse-checkout: harmonyos
       - name: Restore current full HAP reference
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: |
             ${{ runner.temp }}/closure-sdk.tar.zst
