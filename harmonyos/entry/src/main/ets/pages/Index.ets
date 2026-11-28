@@ -1,3 +1,4 @@
+import { TitleMembershipActions, MediaRecoveryNotice } from './TitleMembershipActions';
 import { readPreparedObservation } from '../data/BackgroundObservation';
 import { SyncStatusPanel } from './SyncStatusPanel';
 import { ManualSyncControls } from './ManualSyncControls';
@@ -625,7 +626,7 @@ struct Index {
   @StorageLink('traktSignedIn') @Watch('onObservationAuthChanged') signedIn: boolean = false;
   @StorageLink('traktCacheScope') @Watch('onObservationAuthChanged') cacheScope: string = '';
   private hasAccount(): boolean { return this.signedIn || !!this.cacheScope; }
-  @State items: Media[] = [];
+  private legacyItems(): Media[] { return this.mediaRecords.map((record:MediaRecord)=>record.media); }
   @State @Watch('onSearchViewChanged') results: Media[] = [];
   @State ready: boolean = false;
   @State @Watch('onRecoveryGateChanged') saving: boolean = false;
@@ -1377,14 +1378,14 @@ struct Index {
     try {
       const legacy = new LibraryStore(context).load();
       // Read-only legacy projection while the new database opens.
-      this.items = legacy;
+
       this.publishMediaRecords(migrateLegacy(legacy));
       const store = await MediaStore.open(context, legacy);
       const records = await store.load();
       this.mediaStore = store;
       this.invalidateMovieCalendar();
       this.publishMediaRecords(records);
-      this.items = records.map((record: MediaRecord) => record.media);
+
       this.resetCollection();
       this.migrationStatus = '收藏数据库已就绪 · ' + records.length + ' 部；旧版 Preferences 保留。';
       this.ready = true;
@@ -2777,7 +2778,7 @@ struct Index {
         const records = await media.load();
         this.invalidateMovieCalendar();
         this.publishMediaRecords(records);
-        this.items = records.map((record: MediaRecord) => record.media);
+
         this.migrationStatus = '收藏数据库已就绪 · ' + records.length + ' 部；旧版 Preferences 保留。';
         this.resetCollection();
         this.invalidateNextShows();
@@ -3428,7 +3429,7 @@ struct Index {
       const records = await adoptMediaCloud(store, binding, session, preview, row);
       this.invalidateMovieCalendar();
       this.publishMediaRecords(records);
-      this.items = records.map((record: MediaRecord) => record.media);
+
       this.resetCollection();
       this.threeWayStatus = '已采用云端状态并保存共同基线；仅修改所选本机状态域，未写入 Trakt。';
     } catch (error) {
@@ -3437,7 +3438,7 @@ struct Index {
         const records = await store.load();
         this.invalidateMovieCalendar();
         this.publishMediaRecords(records);
-        this.items = records.map((record: MediaRecord) => record.media);
+
         this.resetCollection();
       } catch (failure) { this.ready = false; }
     } finally {
@@ -3883,7 +3884,7 @@ struct Index {
           const records = await reconcileTitleObservation(mediaStore, store, session, account.uuid, snapshot, current);
           if (!current()) { throw new Error('Session changed'); }
           if (this.publishMediaRecords(records)) {
-            this.items = records.map((record: MediaRecord) => record.media);
+
           }
           const consent = await mediaStore.titleConsent();
           if (!current()) { throw new Error('Session changed'); }
@@ -3901,7 +3902,7 @@ struct Index {
           const retained = await mediaStore.load();
           if (!current()) { throw new Error('Session changed'); }
           this.publishMediaRecords(retained);
-          this.items = this.mediaRecords.map((record: MediaRecord) => record.media);
+
           this.titleQuickPending = false;
           this.titleQuickStatus = '影视状态协调未完成，请刷新。';
         }
@@ -3962,8 +3963,8 @@ struct Index {
       this.cloudStatus = '授权已变化，请重新读取云端清单。';
       return;
     }
-    const next = mergeNewTitles(this.items, snapshot);
-    const added = next.length - this.items.length;
+    const next = mergeNewTitles(this.legacyItems(), snapshot);
+    const added = next.length - this.legacyItems().length;
     if (added === 0) {
       this.cloudStatus = '无新增影视；已有本机记录均保留。';
       return;
@@ -3988,7 +3989,7 @@ struct Index {
     if(!dateScope||!current()||(changes.length>0&&this.manualRunning)){return false;}
     const editVersion=this.mediaInput.version();
     const editIds=new Set<string>(changes.map((change:TitleChange)=>change.id));
-    const beforeDates:PersonalLibraryRow[]=changes.length?this.personalLibrary().filter((row:PersonalLibraryRow)=>editIds.has(row.media.id)):[];
+    const beforeDates=this.indexedLibraryRows(Array.from(editIds));
     const lease=changes.length>0?trySyncLease(this.context().filesDir):undefined;
     if(changes.length>0&&!lease){this.libraryNotice='同步正在运行，暂未修改收藏；请在同步结束后重试。';return false;}
     this.saving = true;
@@ -4009,16 +4010,19 @@ struct Index {
         new Date(watchTime).toISOString(), this.titleQuickActive()) : await store.save(records);
       committed=true;stage='presentation';
       if(!current()){throw new Error('Session changed');}
-      this.invalidateMovieCalendar();
-      this.publishMediaRecords(verified,records,editVersion,Array.from(editIds));
-      this.items = verified.map((record: MediaRecord) => record.media);
+      if(!editIds.size||Array.from(editIds).some((id:string)=>!id.startsWith('show:'))){this.invalidateMovieCalendar();}
+      const changed=this.publishMediaRecords(verified,records,editVersion,Array.from(editIds));
+
       try { await this.recordTitleDates(dateScope, beforeDates, changes); }
       catch (error) { this.collectionRuleStatus = '收藏已保存，但添加时间未能保存。'; }
-      this.resetCollection();
-      if (this.collectionGrid && this.tab === 'library' && !this.selectedMedia) { this.loadCollectionPosters(); }
+      if(!current()){throw new Error('Session changed');}
+      if(changed&&(!editIds.size||Array.from(editIds).some((id:string)=>id.startsWith(this.mediaMode+':')||!id.startsWith('show:')&&!id.startsWith('movie:')))){
+        this.resetCollection();
+        if (this.collectionGrid && this.tab === 'library' && !this.selectedMedia) { this.loadCollectionPosters(); }
+      }
       this.libraryStatus = '已保存到本机；未修改 Trakt';
       this.libraryNotice = '';
-      this.requestProjection();
+      if(changed){this.requestProjection();}
       if (scoped && this.titleQuickActive()) { this.titleQuickPending = true; }
       this.migrationStatus = '收藏数据库已就绪 · ' + verified.length + ' 部；旧版 Preferences 保留。';
       return true;
@@ -4053,7 +4057,7 @@ struct Index {
       this.pendingMediaDelta=undefined;
       this.mediaInput.rebuild(records);
       this.personalLibraryIndex.clear();this.libraryIndex.clear();this.libraryMemo.clear();
-      this.mediaRecords=records;this.items=records.map((record:MediaRecord)=>record.media);
+      this.mediaRecords=records;
       this.invalidateMovieCalendar();this.resetCollection();
       this.ready=true;
       this.libraryStatus='本机收藏已重新核对；未重发操作。';
@@ -4078,8 +4082,8 @@ struct Index {
 
   private add(item: Media): void {
     if (!this.ready || this.saving || this.cloudBusy || this.syncBusy || !this.canEditLibrary() ||
-        this.items.some((value: Media) => value.id === item.id)) { return; }
-    this.save([...this.items, item], 'add');
+        this.legacyItems().some((value: Media) => value.id === item.id)) { return; }
+    this.save([...this.legacyItems(), item], 'add');
   }
 
   private isInLibrary(item: Media): boolean {
@@ -4093,7 +4097,7 @@ struct Index {
   }
 
   private mediaIntent(item: Media, domain: string): string {
-    const record = this.mediaRecords.find((row: MediaRecord) => row.media.id === item.id);
+    const record = this.mediaInput.recordsById().get(item.id);
     return domain === 'movie' ? record?.movieState ?? 'unknown' : record?.watchlistState ?? 'unknown';
   }
 
@@ -4101,9 +4105,11 @@ struct Index {
     return value === 'yes' ? '明确标记' : value === 'no' ? '明确撤销/移出' : '未明确设置（旧记录保留）';
   }
 
+  private canChangeTitle(item:Media):boolean{
+    return this.ready&&this.canEditLibrary()&&!this.isHidden(item)&&!this.syncPageBusy();
+  }
   private async changeMediaIntent(item: Media, domain: string, value: string,watchTime:number=Date.now()): Promise<void> {
-    if (this.isHidden(item) || this.collectionEditBusy || !this.ready || this.saving || this.cloudBusy || this.syncBusy || !this.canEditLibrary() ||
-        (domain === 'movie' && this.progressPrefsBusy)) { return; }
+    if (!this.canChangeTitle(item)) { return; }
     const pinScope = this.currentProgressScope();
     const movieEdit = domain === 'movie' && item.kind === 'movie';
     if (movieEdit) { this.progressPrefsBusy = true; }
@@ -4136,7 +4142,7 @@ struct Index {
   }
 
   private async joinFollowed(item: Media): Promise<void> {
-    if (this.isHidden(item) || this.collectionEditBusy || !this.ready || this.saving || this.cloudBusy || this.syncBusy || !this.canEditLibrary()) { return; }
+    if (!this.canChangeTitle(item)) { return; }
     try {
       const edit = titleEdit(this.mediaRecords, item, 'follow', 'yes');
       await this.persistMedia(edit.records, edit.changes);
@@ -4213,36 +4219,20 @@ struct Index {
       Text('收藏与观看状态').fontSize(20).fontWeight(FontWeight.Medium).width('100%')
       this.librarySyncNotice()
       if (this.movieUndo?.id === item.id) { this.movieUndoView() }
-      if (item.kind === 'movie') {
-        Text(this.detailLibraryRow(item)?.watched ? '已看' : '未看或未确认').fontSize(14).width('100%')
-        Button(this.detailLibraryRow(item)?.watched ? '撤销已看' : '标记已看')
-          .width('100%').enabled(this.canEditLibrary() && this.ready && !this.saving && !this.cloudBusy && !this.syncBusy)
-          .onClick(() => { this.changeMediaIntent(item, 'movie',
-            this.detailLibraryRow(item)?.watched ? 'no' : 'yes'); })
-      }
-      if (item.kind === 'movie') { this.showProgressActions(item) }
-      if (item.kind === 'show') {
-        Text(this.isFollowed(item) ? '追剧中' : '未加入追剧').fontSize(14).width('100%')
-        this.showProgressActions(item)
-        if (!this.isFollowed(item)) {
-          Button('加入追剧').width('100%')
-            .enabled(this.canEditLibrary() && this.ready && !this.saving && !this.cloudBusy && !this.syncBusy)
-            .onClick(() => { this.joinFollowed(item); })
-        }
-      }
-      Button(this.detailLibraryRow(item)?.queued ?
-        '移出待看' : this.isFollowed(item) ? '移回待看' : '加入待看')
-        .width('100%').enabled(this.canEditLibrary() && this.ready && !this.saving && !this.cloudBusy && !this.syncBusy)
-        .onClick(() => { this.changeMediaIntent(item, 'watchlist',
-          this.detailLibraryRow(item)?.queued ? 'no' : 'yes'); })
-      if (!this.ready) {
-        Text(this.libraryNotice||'本机收藏待核对，写入已保护。').fontSize(12).width('100%')
-        if(this.mediaStore){
-          Button('重新核对本机收藏').width('100%').enabled(!this.syncPageBusy()&&this.canEditLibrary()).onClick(()=>{this.recoverLocalMedia();})
-        }
-      } else if (this.libraryNotice) { Text(this.libraryNotice).fontSize(12).width('100%') }
-      else if (this.libraryStatus.includes('失败')) { Text(this.libraryStatus).fontSize(12).width('100%') }
+      TitleMembershipActions({kind:item.kind,watched:!!this.detailLibraryRow(item)?.watched,
+        followed:this.isFollowed(item),queued:!!this.detailLibraryRow(item)?.queued,allowed:this.canChangeTitle(item),
+        onMovie:()=>{this.changeMediaIntent(item,'movie',this.detailLibraryRow(item)?.watched?'no':'yes');},
+        onFollow:()=>{this.joinFollowed(item);},
+        onQueue:()=>{this.changeMediaIntent(item,'watchlist',this.detailLibraryRow(item)?.queued?'no':'yes');}})
+      this.showProgressActions(item)
+      this.mediaRecoveryView()
     }.width('100%').padding(10).backgroundColor($r('app.color.showly_surface')).borderRadius(10)
+  }
+
+  @Builder mediaRecoveryView(){
+    MediaRecoveryNotice({ready:this.ready,notice:this.libraryNotice,status:this.libraryStatus,
+      recoverable:!!this.mediaStore,available:!this.syncPageBusy()&&this.canEditLibrary(),
+      onRecover:()=>{this.recoverLocalMedia();}})
   }
 
   private async loadMediaPreview(): Promise<void> {
@@ -6373,11 +6363,18 @@ struct Index {
     } catch (error) { this.collectionRuleStatus = '隐藏或置顶设置未全部保存，请核对。'; }
     finally { this.collectionEditBusy = false; this.progressPrefsBusy = false; this.reloadProgressFlags(); }
   }
+  private indexedLibraryRows(ids:string[]):PersonalLibraryRow[]{
+    const rows:PersonalLibraryRow[]=[];
+    if(!ids.length){return rows;}
+    this.personalLibrary();
+    for(const id of ids){const row=this.libraryIndex.get(id);if(row){rows.push(row);}}
+    return rows;
+  }
   private async recordTitleDates(scope: string, before: PersonalLibraryRow[], changes: TitleChange[]): Promise<void> {
     const settings = this.settings;
     if (!settings || !scope || scope !== this.collectionScope || scope !== this.currentProgressScope() || !changes.length) { return; }
-    const state = transitionCollectionDates(this.collectionState,before,this.personalLibrary(),
-      changes.map((change: TitleChange) => change.id),Date.now());
+    const ids=Array.from(new Set<string>(changes.map((change:TitleChange)=>change.id)));
+    const state = transitionCollectionDates(this.collectionState,before,this.indexedLibraryRows(ids),ids,Date.now());
     if (state === this.collectionState) { return; }
     try {
       await settings.saveCollectionState(scope,state);
@@ -6689,7 +6686,7 @@ struct Index {
     const row = this.personalLibrary().find((value: PersonalLibraryRow) => value.media.id === id);
     if (!row || this.isHidden(row.media) || row.media.kind === 'show') { return; }
     if (isTraktMedia(row.media)) { this.changeMediaIntent(row.media, 'movie', row.watched ? 'no' : 'yes'); }
-    else { this.save(setWatched(this.items, id, !row.watched)); }
+    else { this.save(setWatched(this.legacyItems(), id, !row.watched)); }
   }
 
   private collectionPages(): number {
@@ -6750,7 +6747,7 @@ struct Index {
       this.librarySyncNotice()
       this.movieUndoView()
       if (this.cloudBusy || this.localBusy) { Text('正在更新收藏…').fontSize(12).width('100%') }
-      else if (this.libraryNotice) { Text(this.libraryNotice).fontSize(12).width('100%') }
+      this.mediaRecoveryView()
       Row({ space: 6 }) {
         this.collectionFilterButton(this.mediaMode === 'show' ? '我的剧集' : '我的电影', 'mine')
         this.collectionFilterButton('待看', 'queue')
@@ -7383,7 +7380,7 @@ struct Index {
       }
       Button(item.watched ? '撤销' : '已看')
         .enabled(this.ready && !this.saving && !this.cloudBusy)
-        .onClick(() => { this.save(setWatched(this.items, item.id, !item.watched)); })
+        .onClick(() => { this.save(setWatched(this.legacyItems(), item.id, !item.watched)); })
     }.width('100%')
   }
 
