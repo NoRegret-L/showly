@@ -1,3 +1,4 @@
+import { CompactTab, QuietAction } from './ShowlyVisual';
 import { TitleMembershipActions, MediaRecoveryNotice } from './TitleMembershipActions';
 import { readPreparedObservation } from '../data/BackgroundObservation';
 import { SyncStatusPanel } from './SyncStatusPanel';
@@ -468,6 +469,8 @@ struct Index {
   @State progressFlagScope: string = '';
   @State progressPrefsBusy: boolean = false;
   @State progressOptions: boolean = false;
+  @State progressSearchOpen: boolean = false;
+  @State discoverFiltersOpen: boolean = false;
   @State progressDaysInput: string = '30';
   @State progressOptionStatus: string = '';
   @State @Watch('onShowViewChanged') nextFilter: string = 'all';
@@ -2611,14 +2614,7 @@ struct Index {
 
   @Builder
   posterImage(item: Media, width: number, height: number) {
-    if (this.artwork(item)) {
-      ArtworkImage({uri:this.artwork(item),widthValue:width,ratio:width/height,corner:6,onFailure:(uri: string)=>{this.artworkFailed(item,uri);}})
-    } else {
-      Column() {
-        Text('海报').fontSize(11).fontColor($r('app.color.showly_secondary'))
-      }.width(width).height(height).justifyContent(FlexAlign.Center).borderRadius(6)
-        .backgroundColor($r('app.color.showly_placeholder'))
-    }
+    ArtworkImage({uri:this.artwork(item),widthValue:width,ratio:width/height,corner:4,onFailure:(uri: string)=>{this.artworkFailed(item,uri);}})
   }
 
   private context(): common.UIAbilityContext {
@@ -4840,6 +4836,8 @@ struct Index {
           this.discoverModeButton('最近播出', 'recent')
           this.discoverModeButton(this.mediaMode === 'movie' ? '即将上映' : '即将播出', 'anticipated')
         }.width('100%')
+        Row(){QuietAction({label:this.discoverFiltersOpen?'收起筛选':'筛选',onTap:()=>{this.discoverFiltersOpen=!this.discoverFiltersOpen;}});Blank();QuietAction({label:this.discoverBusy?'加载中…':'刷新榜单',available:!this.discoverBusy&&!this.setupBusy,onTap:()=>{this.loadDiscover(this.discoverPage,true);}})}.width('100%')
+        if(this.discoverFiltersOpen||(this.discoverOptions.hideCollection&&(!this.ready||(this.hasAccount()&&!this.displayCloud())))){
         TextInput({placeholder:'类型代码，逗号分隔',text:this.discoverGenreDraft})
           .onChange((value: string) => { this.discoverGenreDraft = value; })
         Text(DISCOVER_GENRES.join(', ')).fontSize(11).width('100%')
@@ -4853,14 +4851,13 @@ struct Index {
           Button(this.discoverOptions.hideCollection ? '显示已收藏' : '隐藏已收藏').layoutWeight(1)
             .onClick(() => { this.applyDiscover({mode:this.discoverMode,genres:this.discoverOptions.genres,networks:this.discoverOptions.networks,hideCollection:!this.discoverOptions.hideCollection}); })
         }.width('100%')
-        Text(this.discoverStatus).fontSize(12).width('100%')
+        }
+        if(this.discoverStatus){Text(this.discoverStatus).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')}
         if (this.discoverOptions.hideCollection && (!this.ready || (this.hasAccount() && !this.displayCloud()))) {
           Text('个人库尚未核对，收藏筛选暂不可用；可选择显示已收藏查看公共榜单。').fontSize(12).width('100%')
           this.librarySyncNotice()
         } else { Text('共 '+this.discoverTotal+' 部').fontSize(12).width('100%') }
-        Button(this.discoverBusy ? '加载中…' : '刷新榜单')
-          .enabled(!this.discoverBusy && !this.setupBusy)
-          .onClick(() => { this.loadDiscover(this.discoverPage,true); })
+        if(this.discoverBusy){LoadingProgress().width(24).height(24)}
       }
         }.width('100%')
       }
@@ -4880,10 +4877,7 @@ struct Index {
 
   @Builder
   discoverModeButton(label: string, mode: string) {
-    Button(label).layoutWeight(1).fontSize(13)
-      .backgroundColor(this.discoverMode === mode ? $r('app.color.showly_accent') : $r('app.color.showly_muted_surface'))
-      .fontColor(this.discoverMode === mode ? $r('app.color.showly_on_accent') : $r('app.color.showly_text'))
-      .onClick(() => { this.changeDiscover(mode); })
+    Column(){CompactTab({label:label,selected:this.discoverMode===mode,onSelect:()=>{this.changeDiscover(mode);}})}.layoutWeight(1)
   }
 
   private async changeTheme(mode: string): Promise<void> {
@@ -5569,10 +5563,7 @@ struct Index {
 
   @Builder
   progressModeButton(label: string, mode: string) {
-    Button(label).layoutWeight(1).fontSize(13)
-      .backgroundColor(this.progressMode === mode ? $r('app.color.showly_accent') : $r('app.color.showly_muted_surface'))
-      .fontColor(this.progressMode === mode ? $r('app.color.showly_on_accent') : $r('app.color.showly_text'))
-      .onClick(() => { this.chooseProgressMode(mode); })
+    Column(){CompactTab({label:label,selected:this.progressMode===mode,onSelect:()=>{this.chooseProgressMode(mode);}})}.layoutWeight(1)
   }
 
   private progressFilterSelected(filter: string): boolean {
@@ -5686,34 +5677,39 @@ struct Index {
 
   @Builder
   nextProgressCard(row: ProgressRow) {
-    Column({ space: 6 }) {
-      Row({ space: 8 }) {
-        this.posterImage(row.media, 74, 111)
-        Column({ space: 6 }) {
-      Text(this.displayTitle(row.media)).fontSize(17).fontWeight(FontWeight.Medium).width('100%')
-      Text((row.pinned ? '置顶 · ' : row.held ? '暂缓 · ' : '') +
-        (row.fresh ? '新集 · ' : '') + 'S' + row.episode.season + 'E' + row.episode.number +
-        (this.progressEpisodeLabel(row) ? ' · ' + this.progressEpisodeLabel(row) : '')).fontSize(14).width('100%').onClick(()=>{this.revealProgress(row,'title');})
-      if(this.progressRatingLabel(row)){Text('★ '+this.progressRatingLabel(row)).fontSize(12).fontColor($r('app.color.showly_accent')).onClick(()=>{this.revealProgress(row,'rating');})}
-      Text((row.upcoming ? '待播 · ' : '播出 · ') + row.episode.firstAired.substring(0,10)).fontSize(12).width('100%')
-      Text('已看 ' + row.completed + ' / ' + row.total + ' 集 · 剩余 ' + (row.total - row.completed) + ' 集')
-        .fontSize(12).width('100%')
-      if (row.total > 0) {
-        Progress({ value: row.completed, total: row.total, type: ProgressType.Linear }).width('100%').color($r('app.color.showly_accent'))
-      }
-      if (row.dateUnknown) { Text('部分观看时间未知，按可验证记录推荐。').fontSize(12).width('100%') }
+    Column({space:4}){
+      Row({space:12}){
+        this.posterImage(row.media,80,120)
+        Column({space:4}){
+          Row({space:4}){
+            Text(this.displayTitle(row.media)).fontSize(16).fontWeight(FontWeight.Medium).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).layoutWeight(1).onClick(()=>{this.openDetail(row.media,false,row.episode.season);})
+            if(row.fresh){Text('新集').fontSize(12).fontWeight(FontWeight.Bold).fontColor($r('app.color.showly_accent'))}
+            QuietAction({label:'⋯',onTap:()=>{this.progressMenuId=this.progressMenuId===row.media.id?'':row.media.id;}})
+          }.width('100%')
+          Text('S'+row.episode.season+'E'+row.episode.number+(this.progressEpisodeLabel(row)?' · '+this.progressEpisodeLabel(row):'')).fontSize(14).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%').onClick(()=>{this.revealProgress(row,'title');})
+          Row({space:4}){
+            Text((row.upcoming?'待播 · ':'')+row.episode.firstAired.substring(0,10)).fontSize(12).fontColor($r('app.color.showly_secondary')).layoutWeight(1)
+            if(this.progressRatingLabel(row)){Text('★ '+this.progressRatingLabel(row)).fontSize(12).fontColor($r('app.color.showly_accent')).onClick(()=>{this.revealProgress(row,'rating');})}
+          }.width('100%')
+          Row({space:8}){
+            Text(row.completed+' / '+row.total+' 集').fontSize(12).fontColor($r('app.color.showly_secondary'))
+            if(row.total>0){Progress({value:row.completed,total:row.total,type:ProgressType.Linear}).layoutWeight(1).color($r('app.color.showly_accent')).style({strokeWidth:4})}
+          }.width('100%')
+          Row({space:4}){
+            if(row.pinned||row.held){Text(row.pinned?'置顶':'暂缓').fontSize(12).fontColor($r('app.color.showly_secondary'))}
+            Blank()
+            QuietAction({label:'详情',available:!this.detailUi.summaryBusy,onTap:()=>{this.openDetail(row.media,false,row.episode.season);}})
+            Button(row.upcoming?'尚未播出':'标记已看').fontSize(12).height(40).backgroundColor(Color.Transparent).fontColor($r('app.color.showly_accent')).border({width:1,color:$r('app.color.showly_accent')})
+              .enabled(!row.upcoming&&this.canEditLibrary()&&!this.localBusy&&!this.cloudBusy&&!this.syncBusy&&!this.saving)
+              .onClick(()=>{this.chooseWatchTime(row.episode.firstAired,(at:number)=>{this.markNext(row,at);});})
+          }.width('100%')
+          if(row.dateUnknown){Text('部分观看时间未知').fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')}
         }.layoutWeight(1)
-      }.width('100%')
-      Row({ space: 6 }) {
-        Button('详情').layoutWeight(1).fontSize(12).enabled(!this.detailUi.summaryBusy)
-          .onClick(() => { this.openDetail(row.media, false, row.episode.season); })
-        Button(row.upcoming ? '尚未播出' : '标记已看').layoutWeight(1).fontSize(12).backgroundColor($r('app.color.showly_accent')).fontColor($r('app.color.showly_on_accent'))
-          .enabled(!row.upcoming && this.canEditLibrary() && !this.localBusy && !this.cloudBusy && !this.syncBusy && !this.saving)
-          .onClick(() => { this.chooseWatchTime(row.episode.firstAired,(at:number)=>{this.markNext(row,at);}); })
-      }.width('100%')
-      this.showProgressActions(row.media)
-    }.padding(12).borderRadius(10).width('100%').backgroundColor($r('app.color.showly_surface'))
-      .onVisibleAreaChange([0], (visible: boolean, ratio: number) => { this.viewportChanged(row.media,row.episode.season,[],visible && ratio > 0,'progress','next'); })
+      }.width('100%').alignItems(VerticalAlign.Center)
+      if(this.progressMenuId===row.media.id){this.showProgressActions(row.media)}
+      Divider().color($r('app.color.showly_line'))
+    }.padding({top:8,bottom:4}).width('100%')
+      .onVisibleAreaChange([0],(visible:boolean,ratio:number)=>{this.viewportChanged(row.media,row.episode.season,[],visible&&ratio>0,'progress','next');})
   }
 
   @Builder
@@ -5724,25 +5720,16 @@ struct Index {
           this.progressHeader()
           if (this.presentationStatus) { Text(this.presentationStatus).fontSize(12).width('100%') }
           if (this.repairStatus) { Text(this.repairStatus).fontSize(12).width('100%') }
-      Row({ space: 6 }) {
-        Text('下一集').fontSize(21).fontWeight(FontWeight.Medium).layoutWeight(1)
-        Button(this.progressOptions ? '收起筛选设置' : '筛选与排序').fontSize(12)
-          .onClick(() => { this.progressOptions = !this.progressOptions; })
-      }.width('100%')
       this.librarySyncNotice()
       if (this.progressOptions) { this.progressOptionsView() }
-      if (this.progressOptionStatus) { Text(this.progressOptionStatus).fontSize(12).width('100%') }
-      Button(this.localBusy || this.cloudBusy ? '更新中…' : '刷新进度')
-        .enabled(this.episodeReady && !this.localBusy && !this.cloudBusy && !this.syncBusy && !this.backupBusy)
-        .onClick(() => { if (this.signedIn) { this.requestObservation(); } else { this.loadNextShows(); } })
-      if (this.nextStatus) { Text(this.nextStatus).fontSize(12).width('100%') }
+      if (this.nextStatus && this.nextStatus!=='观看状态已更新。' && !this.localBusy && !this.cloudBusy) { Text(this.nextStatus).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%') }
       Row({ space: 4 }) {
         this.nextFilterButton('全部', 'all')
         if (this.progressPrefs.days > 0) { this.nextFilterButton('待播', 'upcoming') }
         this.nextFilterButton('暂缓观看', 'hold')
       }.width('100%')
-      TextInput({ placeholder: '搜索剧集或分集标题', text: this.nextQuery })
-        .onChange((value: string) => { this.nextQuery = value; this.nextPage = 1; })
+      if(this.progressSearchOpen||this.nextQuery){TextInput({ placeholder: '搜索剧集或分集标题', text: this.nextQuery }).height(40)
+        .onChange((value: string) => { this.nextQuery = value; this.nextPage = 1; })}
       if (this.nextShows.some((row: NextShow) => !row.source)) {
         Text('部分剧集缺少完整播出目录，暂不推荐。').fontSize(12).width('100%')
       }
@@ -5844,7 +5831,7 @@ struct Index {
         Column({ space: 10 }) {
           this.progressHeader()
           if (this.presentationStatus) { Text(this.presentationStatus).fontSize(12).width('100%') }
-          Text('电影上映日历').fontSize(21).fontWeight(FontWeight.Medium).width('100%')
+          Text('电影上映日历').fontSize(16).fontWeight(FontWeight.Medium).width('100%')
 
       Text('个人已看及待看电影的上映日期，不代表当地影院排期。')
         .fontSize(12).width('100%')
@@ -5912,7 +5899,7 @@ struct Index {
         Column({space:10}) {
           this.progressHeader()
           if (this.presentationStatus) { Text(this.presentationStatus).fontSize(12).width('100%') }
-          Text('剧集播出日历').fontSize(21).fontWeight(FontWeight.Medium).width('100%')
+          Text('剧集播出日历').fontSize(16).fontWeight(FontWeight.Medium).width('100%')
           Row({space:8}) {
             Button('未来播出').layoutWeight(1).fontSize(13)
               .backgroundColor(this.showCalendarMode==='future' ? $r('app.color.showly_accent') : $r('app.color.showly_muted_surface'))
@@ -6097,12 +6084,11 @@ struct Index {
         Text('连接 Trakt 后可获取电影上映日期。待看电影仍可在收藏中管理。').fontSize(13).width('100%')
         Button('连接 Trakt').onClick(() => { this.navigate('account'); })
       } else {
-        Button(this.calendarBusy || this.cloudBusy ? '更新中…' : '刷新电影进度')
-          .enabled(!this.calendarBusy && !this.cloudBusy && !this.syncBusy && !this.saving)
-          .onClick(() => { this.refreshPage(); })
+        if(this.calendarBusy||this.cloudBusy){LoadingProgress().width(24).height(24)}
         if (this.calendarStatus) { Text(this.calendarStatus).fontSize(12).width('100%') }
-        TextInput({ placeholder: '筛选电影', text: this.movieProgressQuery })
-          .onChange((value: string) => { this.movieProgressQuery = value; this.movieProgressPage = 1; })
+        if(this.progressSearchOpen||this.movieProgressQuery){TextInput({ placeholder: '筛选电影', text: this.movieProgressQuery }).height(40)
+          .onChange((value: string) => { this.movieProgressQuery = value; this.movieProgressPage = 1; })}
+        if(this.progressOptions){
         Row({ space: 4 }) {
           this.movieSortButton('添加时间', 'added')
           this.movieSortButton('片名', 'title')
@@ -6117,6 +6103,7 @@ struct Index {
         Button(this.movieProgressOptions.descending ? '降序' : '升序').fontSize(12)
           .enabled(!this.progressPrefsBusy)
           .onClick(() => { this.setMovieProgressSort(this.movieProgressOptions.sort, !this.movieProgressOptions.descending); })
+        }
         if (this.progressOptionStatus) { Text(this.progressOptionStatus).fontSize(12).width('100%') }
         if (!this.movieCalendarCurrent()) {
           Text('上映资料尚未就绪，请刷新。').fontSize(13).width('100%')
@@ -6139,11 +6126,11 @@ struct Index {
                 Text(this.displayTitle(row.media)).width('100%').onClick(() => { this.openDetail(row.media); })
                 this.showProgressActions(row.media)
               }.layoutWeight(1)
-              Button('标记已看').fontSize(12)
+              Button('标记已看').fontSize(12).height(40).backgroundColor(Color.Transparent).fontColor($r('app.color.showly_accent')).border({width:1,color:$r('app.color.showly_accent')})
                 .enabled(this.canEditLibrary() && this.ready && !this.saving && !this.cloudBusy && !this.syncBusy &&
                   !this.calendarBusy && !this.progressPrefsBusy)
                 .onClick(() => { this.chooseWatchTime(this.movieMetadataIndex().get(row.media.id)?.released??'',(at:number)=>{this.markMovieProgress(row.media,at);}); })
-            }.width('100%').padding(10).borderRadius(10).backgroundColor($r('app.color.showly_surface'))
+            }.width('100%').padding({top:8,bottom:8})
           }
           .onVisibleAreaChange([0], (visible: boolean, ratio: number) => { this.viewportChanged(row.media,0,[],visible && ratio > 0,'progress','next'); })
         }, (row: PersonalLibraryRow) => this.movieRowsSource.keyFor(row.media.id))
@@ -6155,19 +6142,26 @@ struct Index {
 
   @Builder
   progressHeader() {
-    Column({ space: 12 }) {
-      Row({ space: 8 }) {
-        Text(this.mediaMode === 'show' ? '剧集进度' : '电影进度').fontSize(25).fontWeight(FontWeight.Bold).layoutWeight(1)
-        Button('同步').fontSize(12).height(32).backgroundColor($r('app.color.showly_muted_surface')).fontColor($r('app.color.showly_text')).onClick(() => { this.navigate('account'); })
-      }.width('100%')
-      Row({ space: 6 }) {
-        this.progressModeButton(this.mediaMode === 'show' ? '下一集' : '待看进度', 'next')
-        this.progressModeButton(this.mediaMode === 'show' ? '日历' : '上映日历', 'calendar')
-        if (this.mediaMode === 'show') { this.progressModeButton('历史', 'history') }
+    Column({space:4}){
+      Row({space:4}){
+        this.progressModeButton(this.mediaMode==='show'?'下一集':'待看进度','next')
+        this.progressModeButton(this.mediaMode==='show'?'日历':'上映日历','calendar')
+        if(this.mediaMode==='show'){this.progressModeButton('历史','history')}
+        if(this.progressMode==='next'){
+          Image($r('app.media.nav_ic_search')).width(40).height(40).padding(10).fillColor(this.progressSearchOpen?$r('app.color.showly_accent'):$r('app.color.showly_secondary')).accessibilityText('搜索进度').onClick(()=>{this.progressSearchOpen=!this.progressSearchOpen;})
+        }
       }.width('100%')
       if(this.progressMode==='next'){
-        Button(this.progressWatchMode==='ask'?'观看日期：每次询问':'观看日期：现在').fontSize(12).height(32).backgroundColor($r('app.color.showly_muted_surface')).fontColor($r('app.color.showly_text')).onClick(()=>{this.toggleWatchMode();})
-        if(this.progressOptionStatus){Text(this.progressOptionStatus).fontSize(12).width('100%')}
+        Row({space:4}){
+          QuietAction({label:this.progressOptions?'收起筛选':'筛选与排序',onTap:()=>{this.progressOptions=!this.progressOptions;}})
+          Blank()
+          QuietAction({label:this.localBusy||this.cloudBusy?'更新中…':'刷新',available:this.mediaMode==='movie'?(!this.calendarBusy&&!this.cloudBusy&&!this.syncBusy&&!this.saving):(this.episodeReady&&!this.localBusy&&!this.cloudBusy&&!this.syncBusy&&!this.backupBusy),onTap:()=>{if(this.mediaMode==='movie'){this.refreshPage();}else if(this.signedIn){this.requestObservation();}else{this.loadNextShows();}}})
+          QuietAction({label:'同步',onTap:()=>{this.navigate('account');}})
+        }.width('100%')
+        if(this.progressOptions){
+          QuietAction({label:this.progressWatchMode==='ask'?'观看日期：每次询问':'观看日期：现在',onTap:()=>{this.toggleWatchMode();}})
+        }
+        if(this.progressOptionStatus){Text(this.progressOptionStatus).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')}
       }
     }.width('100%')
   }
@@ -6216,7 +6210,7 @@ struct Index {
         Text('S'+row.season+'E'+row.number+' · '+this.displayEpisode(row.media,row.season,row.id,row.title)).fontSize(13).width('100%')
         Text(new Date(row.at).toLocaleString()).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')
       }.layoutWeight(1)
-    }.width('100%').padding(8).borderRadius(8).backgroundColor($r('app.color.showly_surface')).onClick(()=>{this.openDetail(row.media,false,row.season);})
+    }.width('100%').padding(8).onClick(()=>{this.openDetail(row.media,false,row.season);})
     .onVisibleAreaChange([0],(visible:boolean,ratio:number)=>{this.viewportChanged(row.media,row.season,[],visible&&ratio>0,'progress','history','history:'+row.id);})
   }
 
@@ -6741,8 +6735,8 @@ struct Index {
           if(!this.collectionSearchOpen){this.collectionQuery='';this.resetCollection();}
           this.captureCollectionView();
         })
-        Button('统计').fontSize(12).height(32).onClick(()=>{this.navigate('statistics');})
-        Button('列表').fontSize(12).height(32).backgroundColor($r('app.color.showly_muted_surface')).fontColor($r('app.color.showly_text')).onClick(() => { this.chooseCollection('lists'); })
+        QuietAction({label:'统计',onTap:()=>{this.navigate('statistics');}})
+        QuietAction({label:'列表',onTap:()=>{this.chooseCollection('lists');}})
       }.width('100%')
       this.librarySyncNotice()
       this.movieUndoView()
@@ -7274,16 +7268,14 @@ struct Index {
 
   @Builder
   mediaModeTabs() {
-    Row({ space: 8 }) {
-      Button('剧集').layoutWeight(1).fontSize(14).enabled(!this.modeBusy)
-        .backgroundColor(this.mediaMode === 'show' ? $r('app.color.showly_accent') : $r('app.color.showly_muted_surface'))
-        .fontColor(this.mediaMode === 'show' ? $r('app.color.showly_on_accent') : $r('app.color.showly_text'))
-        .onClick(() => { this.changeMediaMode('show'); })
-      Button('电影').layoutWeight(1).fontSize(14).enabled(!this.modeBusy)
-        .backgroundColor(this.mediaMode === 'movie' ? $r('app.color.showly_accent') : $r('app.color.showly_muted_surface'))
-        .fontColor(this.mediaMode === 'movie' ? $r('app.color.showly_on_accent') : $r('app.color.showly_text'))
-        .onClick(() => { this.changeMediaMode('movie'); })
-    }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 4 })
+    Row({space:4}){
+      Button('剧集').fontSize(14).height(36).enabled(!this.modeBusy)
+        .backgroundColor(this.mediaMode==='show'?$r('app.color.showly_muted_surface'):Color.Transparent)
+        .fontColor(this.mediaMode==='show'?$r('app.color.showly_text'):$r('app.color.showly_secondary')).onClick(()=>{this.changeMediaMode('show');})
+      Button('电影').fontSize(14).height(36).enabled(!this.modeBusy)
+        .backgroundColor(this.mediaMode==='movie'?$r('app.color.showly_muted_surface'):Color.Transparent)
+        .fontColor(this.mediaMode==='movie'?$r('app.color.showly_text'):$r('app.color.showly_secondary')).onClick(()=>{this.changeMediaMode('movie');})
+    }
   }
 
   private navigate(value: string): void {
@@ -7318,7 +7310,7 @@ struct Index {
       Text(name).fontSize(12)
         .fontWeight(this.tab === value ? FontWeight.Bold : FontWeight.Normal)
         .fontColor(this.tab === value ? $r('app.color.showly_accent') : $r('app.color.showly_secondary'))
-    }.layoutWeight(1).height(54).justifyContent(FlexAlign.Center)
+    }.layoutWeight(1).height(60).justifyContent(FlexAlign.Center)
       .onClick(() => { this.navigate(value); })
   }
 
@@ -7479,7 +7471,7 @@ struct Index {
         Column({ space: 12 }) {
           if (this.presentationStatus) { Text(this.presentationStatus).fontSize(12).width('100%') }
         Row({space:6}){
-          TextInput({placeholder:'电影或剧集名称',text:this.title}).layoutWeight(1).height(40)
+          TextInput({placeholder:'电影或剧集名称',text:this.title}).layoutWeight(1).height(48).borderRadius(24)
             .onChange((value:string)=>{this.changeSearchText(value);})
             .onSubmit(()=>{this.search();})
           if(this.title){Button('清空').height(34).fontSize(12).onClick(()=>{this.changeSearchText('');})}
@@ -7558,15 +7550,15 @@ struct Index {
 
   build() {
     Column({ space: 0 }) {
-      if(this.tab!=='cloud') { Row() {
-        Text('Showly').fontSize(27).fontWeight(FontWeight.Bold).layoutWeight(1)
-        this.headerAction('搜索', 'search')
-        this.headerAction('设置', 'account')
-      }.width('100%').padding(12).backgroundColor($r('app.color.showly_surface')) }
-      Divider().color($r('app.color.showly_line'))
-      if (!this.selectedMedia && (this.tab === 'progress' || this.tab === 'discover' || this.tab === 'library' || this.tab==='statistics')) {
-        this.mediaModeTabs()
-        if (this.modeStatus) { Text(this.modeStatus).fontSize(12).width('100%') }
+      if(this.tab!=='cloud'){
+        Row({space:4}){
+          if(!this.selectedMedia&&(this.tab==='progress'||this.tab==='discover'||this.tab==='library'||this.tab==='statistics')){this.mediaModeTabs()}
+          else{Text(this.tab==='search'?'搜索':'Showly').fontSize(22).fontWeight(FontWeight.Bold)}
+          Blank()
+          Image($r('app.media.nav_ic_search')).width(40).height(40).padding(10).fillColor($r('app.color.showly_secondary')).accessibilityText('全局搜索').onClick(()=>{this.navigate('search');})
+          QuietAction({label:'设置',onTap:()=>{this.navigate('account');}})
+        }.width('100%').padding({left:16,right:12,top:4,bottom:4})
+        if(this.modeStatus){Text(this.modeStatus).fontSize(12).width('100%')}
       }
       Refresh({ refreshing: $$this.refreshing }) {
         if (!this.selectedMedia && this.tab === 'progress' && this.progressMode === 'next') {

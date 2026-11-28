@@ -231,7 +231,7 @@ export struct CustomListsPage{
                   Text(r.name).fontSize(17).fontWeight(FontWeight.Medium).width('100%')
                   if(r.description){Text(r.description).fontSize(12).maxLines(2).width('100%')}
                   Text(r.members.length+' 部影视'+(r.remote?' · Trakt 只读':' · 本机')+(r.unsupported?' · '+r.unsupported+' 项其他类型未展示':'')).fontSize(12).width('100%')
-                }.padding(10).width('100%').backgroundColor($r('app.color.showly_surface')).borderRadius(10).onClick(()=>{this.choose(r.id);})
+                }.padding(8).width('100%').onClick(()=>{this.choose(r.id);})
               }
             },(r:CustomList)=>this.lists.keyFor(r.id))
           }.layoutWeight(1).width('100%')

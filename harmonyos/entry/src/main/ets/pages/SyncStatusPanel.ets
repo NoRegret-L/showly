@@ -59,7 +59,7 @@ export struct SyncStatusPanel {
   build() {
     Column({space: 8}) {
       Button(this.hours===0?'定时同步时间':'定时同步：'+this.periodLabel(this.hours))
-        .fontSize(14).enabled(!this.setting&&!this.busy&&!this.cloudBusy)
+        .fontSize(14).height(44).backgroundColor($r('app.color.showly_muted_surface')).fontColor($r('app.color.showly_text')).enabled(!this.setting&&!this.busy&&!this.cloudBusy)
         .onClick(()=>{
           const choices:SheetInfo[]=SYNC_PERIODS.map((hours:number):SheetInfo=>({
             title:(hours===this.hours?'✓ ':'')+this.periodLabel(hours),action:()=>{this.updateSchedule(hours);}

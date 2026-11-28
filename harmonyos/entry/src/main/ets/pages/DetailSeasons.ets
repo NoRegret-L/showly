@@ -66,7 +66,7 @@ export struct DetailSeasons{
               if(row.count>0){Progress({value:row.completed,total:row.count,type:ProgressType.Linear}).width('100%').color($r('app.color.showly_accent'))}
             }.layoutWeight(1)
             Text(row.count>0&&row.completed===row.count?'✓':'›').fontSize(20)
-          }.width('100%').padding(10).backgroundColor($r('app.color.showly_surface')).borderRadius(8).onClick(()=>{this.onOpen(row.number);})
+          }.width('100%').padding(8).onClick(()=>{this.onOpen(row.number);})
         },(row:DetailSeasonRow)=>row.number+':'+row.completed+':'+row.count+':'+row.total+':'+this.metadataRevision)
       }
     }.width('100%')

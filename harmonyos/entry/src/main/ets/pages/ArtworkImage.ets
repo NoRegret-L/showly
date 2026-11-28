@@ -7,7 +7,7 @@ export struct ArtworkImage {
   @Prop uri: string='';
   @Prop widthValue: Length='100%';
   @Prop ratio: number=2/3;
-  @Prop corner: number=6;
+  @Prop corner: number=4;
   @Prop contain: boolean=false;
   @State targetWidth: number=0;
   @State targetHeight: number=0;
@@ -26,7 +26,7 @@ export struct ArtworkImage {
   }
   build() {
     Stack() {
-      Text('海报').fontSize(12).fontColor($r('app.color.showly_secondary'))
+      Image($r('app.media.nav_ic_bookmark')).width(24).height(24).fillColor($r('app.color.showly_secondary')).opacity(0.5)
       if (this.uri && this.failed!==this.uri && this.targetWidth>0 && this.targetHeight>0) {
         this.decoded(this.uri)
       }

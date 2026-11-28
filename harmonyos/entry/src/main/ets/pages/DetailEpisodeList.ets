@@ -76,7 +76,7 @@ export struct DetailEpisodeList {
             }.layoutWeight(1)
             Button(row.watched?'✓ 撤销':'○ 已看').fontSize(12).height(34).enabled(this.editable && !this.busy && row.eligible!==false)
               .onClick(()=>{ this.onToggle(row.id,!row.watched); })
-          }.width('100%').padding(10).borderRadius(8).backgroundColor($r('app.color.showly_surface'))
+          }.width('100%').padding(8)
         }
       },(row: EpisodeDisplayRow)=>this.source.keyFor(row.id.toString()))
     }.width('100%').height('100%').padding(16)

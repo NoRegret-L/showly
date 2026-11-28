@@ -58,7 +58,7 @@ export struct StatisticsPage {
   }
   @Builder metric(label:string,value:string){
     Column({space:8}){Text(label).fontSize(15).fontColor($r('app.color.showly_secondary'));Text(value).fontSize(29).fontWeight(FontWeight.Bold).fontColor($r('app.color.showly_text'))}
-    .width('100%').padding(16).alignItems(HorizontalAlign.Start).borderRadius(12).backgroundColor($r('app.color.showly_surface'))
+    .width('100%').padding(16).alignItems(HorizontalAlign.Start).borderRadius(4).backgroundColor($r('app.color.showly_surface'))
   }
   build(){
     Column({space:10}){
@@ -67,7 +67,7 @@ export struct StatisticsPage {
         ListItem(){this.metric('累计观看时长',Math.floor(this.view.minutes/60)+' 小时 '+this.view.minutes%60+' 分钟')}
         ListItem(){this.metric(this.kind==='movie'?'已观看电影':'已观看分集',this.kind==='movie'?this.view.titles+' 部':this.view.episodes+' 集 · '+this.view.watchedShows+' 部剧集')}
         if(this.status||this.busy||this.ratingStatus){ListItem(){Column({space:5}){Text(this.status).fontSize(13);if(this.view.missing){Text('缺少时长或分集证据：'+this.view.missing).fontSize(12)}if(this.view.unknownGenres){Text('缺少类型资料：'+this.view.unknownGenres+' 部').fontSize(12)}Button('重新读取本地数据').fontSize(12).enabled(!this.busy).onClick(()=>this.load(false))}.width('100%')}}
-        ListItem(){Column({space:8}){Text('常看类型').fontSize(18).fontWeight(FontWeight.Bold);if(!this.view.genres.length){Text('暂无已知类型').fontSize(13)}ForEach(this.view.genres,(g:StatisticsGenre)=>{Row(){Text(g.name).layoutWeight(1);Text(g.count+' 部')}.width('100%')},(g:StatisticsGenre)=>g.name+':'+g.count)}.width('100%').padding(14).borderRadius(12).backgroundColor($r('app.color.showly_surface'))}
+        ListItem(){Column({space:8}){Text('常看类型').fontSize(18).fontWeight(FontWeight.Bold);if(!this.view.genres.length){Text('暂无已知类型').fontSize(13)}ForEach(this.view.genres,(g:StatisticsGenre)=>{Row(){Text(g.name).layoutWeight(1);Text(g.count+' 部')}.width('100%')},(g:StatisticsGenre)=>g.name+':'+g.count)}.width('100%').padding(14).borderRadius(4).backgroundColor($r('app.color.showly_surface'))}
         ListItem(){Text('个人评分').fontSize(18).fontWeight(FontWeight.Bold).width('100%')}
         if(this.ratingStatus){ListItem(){Text(this.ratingStatus).fontSize(13)}}else if(!this.ratings.length){ListItem(){Text('暂无可用个人评分').fontSize(13)}}
         ForEach(this.ratings,(r:StatisticsRatingRow)=>{ListItem(){Row({space:12}){CustomListArtwork({item:r.media,client:this.client,language:this.language,repository:this.repository,widthValue:42,showTitle:true});Text(r.media.title).layoutWeight(1).maxLines(2);Text(r.value+' / 10')}.width('100%').padding(8).onClick(()=>this.onOpen(r.media))}},(r:StatisticsRatingRow)=>r.media.id+':'+r.value)

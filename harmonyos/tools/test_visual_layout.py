@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""Source layout contract, not screenshot or runtime validation."""
+from pathlib import Path
+root=Path(__file__).resolve().parents[1]/"entry/src/main/ets/pages"
+p=(root/"Index.ets").read_text()
+row=p.split("  nextProgressCard(row: ProgressRow) {",1)[1].split("  nextShowsView()",1)[0]
+assert "posterImage(row.media,80,120)" in row
+assert "strokeWidth:4" in row and "maxLines(2)" in row
+assert "chooseWatchTime" in row and "markNext(row,at)" in row and "!row.upcoming" in row
+assert "viewportChanged" in row and "showProgressActions(row.media)" in row
+assert "LazyForEach(this.showRows" in p and "LazyForEach(this.movieRowsSource" in p
+assert "progressSearchOpen||this.nextQuery" in p and "progressSearchOpen||this.movieProgressQuery" in p
+assert "this.applyDiscoverDraft()" in p and "discoverFiltersOpen" in p
+assert "this.toggleWatchMode()" in p and "this.progressOptionsView()" in p
+assert "CompactTab" in p and "QuietAction" in p
+art=(root/"ArtworkImage.ets").read_text()
+assert ".sourceSize(" in art and ".onAreaChange(" in art
+for variant in ("base","dark"):
+    colors=(root.parents[1]/"resources"/variant/"element"/"color.json").read_text()
+    for key in ("showly_background","showly_accent","showly_secondary","showly_line"):
+        assert key in colors
+print("Visual source layout contracts: progress, controls, virtualization, artwork and theme resources passed")
