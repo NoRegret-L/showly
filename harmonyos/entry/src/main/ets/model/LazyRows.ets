@@ -44,6 +44,7 @@ export class LazyRows<T> implements IDataSource, ScrollRows {
   totalCount(): number { return this.rows.length; }
   idAt(index: number): string { return this.ids[index] ?? ''; }
   indexOfId(id: string): number { return this.dependencies.indexOf(id); }
+  indexOfDependency(id:string):number{return this.dependencies.affected([id])[0]??-1;}
   getData(index: number): T { return this.rows[index]; }
   keyFor(id: string): string { return id + ':' + (this.keyById.get(id) ?? ''); }
   registerDataChangeListener(listener: DataChangeListener): void {

@@ -78,12 +78,13 @@ export struct PosterTile{
   @Prop title:string='';
   @Prop subtitle:string='';
   onOpen:()=>void=()=>{};
+  onMenu:()=>void=()=>{};
   onFailure:(uri:string)=>void=()=>{};
   build(){
     Column({space:4}){
       ArtworkImage({uri:this.uri,widthValue:'100%',ratio:2/3,corner:4,onFailure:(uri:string)=>{this.onFailure(uri);}})
       Text(this.title).fontSize(12).fontWeight(FontWeight.Medium).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%')
       if(this.subtitle){Text(this.subtitle).fontSize(12).fontColor($r('app.color.showly_secondary')).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%')}
-    }.width('100%').onClick(()=>{this.onOpen();})
+    }.width('100%').onClick(()=>{this.onOpen();}).gesture(LongPressGesture().onAction(()=>{this.onMenu();}))
   }
 }

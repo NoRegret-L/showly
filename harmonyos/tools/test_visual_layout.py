@@ -94,7 +94,7 @@ console.log('100 route cycles per primary page, detail-list identity/visibility 
     subprocess.run(["node","screen.cjs"],cwd=work,check=True)
 
 # Unified poster surfaces; keep original model sources, read and mutation gates.
-discover=p.split("  discoverCard(item: DiscoverItem) {",1)[1].split("  discoverFilterSheet()",1)[0]
+discover=p.split("  discoverCard(item: DiscoverItem, gridSlot:string) {",1)[1].split("  discoverFilterSheet()",1)[0]
 assert "PosterTile({" in discover and "this.artwork(item.media)" in discover
 assert "this.showProgressActions(item.media)" in discover and "this.viewportChanged(" in discover
 assert "this.loadDiscover(this.discoverPage,true)" in p
@@ -110,3 +110,34 @@ tile=(root/"ShowlyVisual.ets").read_text()
 assert "export struct PosterTile" in tile and "ratio:2/3,corner:4" in tile
 assert "this.captureCollectionView();this.scheduleLazyRows()" in p
 print("Shared poster tile, compact search filters, isolated detail taps and collection action contracts passed")
+
+# Build112 retains virtual rows and account-scoped mutation admission.
+assert "discoverGridSpan(this.gridWide)" in p and "collectionGridSpan(this.gridWide,this.collectionGrid,this.tabletColumns)" in p
+assert "indexOfDependency(id)" in p and "this.gridPendingSlot===slot" in p
+assert "this.rememberScroll();this.gridPendingSlot=" in p
+assert "LongPressGesture().onAction" in tile and "this.openGridMenu(item.media,'discover')" in discover
+assert "this.openGridMenu(row.media,'library')" in group
+assert "this.viewportChanged(item.media,0,item.posterUrls,false,'discover','',gridSlot)" in discover
+assert "this.viewportChanged(row.media,0,[],false,'library','',group.key)" in group
+assert "this.canChangeTitle(item)" in p and "this.joinFollowed(item)" in p
+with tempfile.TemporaryDirectory() as tmp:
+    work=Path(tmp)
+    shutil.copyfile(root.parent/"model"/"GridLayout.ets",work/"GridLayout.ts")
+    subprocess.run(["tsc","--strict","--target","ES2020","--module","commonjs","GridLayout.ts"],cwd=work,check=True)
+    (work/"grid.cjs").write_text("""
+const a=require('node:assert/strict'),g=require('./GridLayout');
+a.equal(g.discoverGridSpan(g.wideGrid(599)),3);a.equal(g.discoverGridSpan(g.wideGrid(600)),6);
+a.equal(g.collectionGridSpan(false,false,2),1);a.equal(g.collectionGridSpan(true,false,2),2);
+a.equal(g.collectionGridSpan(true,false,1),1);a.equal(g.collectionGridSpan(true,false,8),1);
+for(let round=0;round<300;round++){
+ const ids=Array.from({length:round%2?393:10000},(_,i)=>'show:'+i);
+ for(const span of [1,2,3,6]){
+  const rows=[];for(let i=0;i<ids.length;i+=span)rows.push(ids.slice(i,i+span));
+  a.deepEqual(rows.flat(),ids);
+  const last=rows[rows.length-1];a.equal(last.length+g.gridEmptySlots(last.length,span).length,span);
+  const anchor=ids[round%ids.length];a(rows[Math.floor(ids.indexOf(anchor)/span)].includes(anchor));
+ }
+}
+console.log('Build112: 300 layout cycles, 393/10k identity coverage, last-row width and tablet choices passed (host model)');
+""")
+    subprocess.run(["node","grid.cjs"],cwd=work,check=True)

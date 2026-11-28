@@ -52,6 +52,7 @@ import { EpisodeRowsOwner, EpisodeDisplayRow } from '../model/EpisodeRowsOwner';
 import { ListDiffInput } from '../model/ListDiff';
 import { FrameCallback, LengthMetrics } from '@kit.ArkUI';
 import { ScrollRows, ScrollAnchor, ScrollAnchors, captureAnchor, resolveAnchor } from '../model/ScrollAnchor';
+import { discoverGridSpan, collectionGridSpan, gridEmptySlots, wideGrid, validTabletColumns } from '../model/GridLayout';
 import { ReadCancel, ReadCancelled } from '../model/ReadFlight';
 import { common } from '@kit.AbilityKit';
 import { LazyRows } from '../model/LazyRows';
@@ -526,6 +527,9 @@ struct Index {
   @State @Watch('onCollectionViewChanged') collectionFilter: string = 'mine';
   @State @Watch('onCollectionViewChanged') collectionPage: number = 1;
   @State collectionGrid: boolean = true;
+  @State gridWide: boolean = false;
+  @State tabletColumns: number = 2;
+  private gridPendingSlot: string = '';
   @State collectionBusy: boolean = false;
   @State collectionStatus: string = '';
   private collectionRevision: number = 0;
@@ -738,6 +742,7 @@ struct Index {
       this.clientId = this.settings.load();
       this.mediaMode = normalizeMode(this.settings.loadMode());
       this.collectionRecentAmount=this.settings.loadCollectionRecentAmount();
+      this.tabletColumns=this.settings.loadTabletColumns();
       this.restoreDiscoverOptions();
       this.presentationLanguage = this.settings.loadLanguage();
       this.watchOptions=this.settings.loadWatchOptions();
@@ -794,6 +799,7 @@ struct Index {
   }
 
   onPageHide(): void {
+    this.progressMenuId='';
     this.closeDetailLists();
     this.closeVisualFilters();
     this.watchSelection.clear();
@@ -2040,14 +2046,17 @@ struct Index {
   }
   private scrollSource(slot: string): ScrollRows | undefined {
     switch (slot) {
-      case 'discover': return this.discoverRows;
+      case 'discover': return {totalCount:()=>this.discoverRows.totalCount(),idAt:(index:number)=>this.discoverRows.getData(index)?.[0]?.media.id??'',indexOfId:(id:string)=>this.discoverRows.indexOfDependency(id)};
       case 'search': return this.searchRows;
       case 'show': return this.showRows;
       case 'movie': return this.movieRowsSource;
       case 'history': return this.historyRows;
       case 'calendar': return this.calendarRows;
       case 'movieCalendar': return this.movieCalendarRows;
-      case 'library': return this.collectionRowsSource();
+      case 'library': {
+        const source=this.collectionRowsSource();
+        return {totalCount:()=>source.totalCount(),idAt:(index:number)=>source.getData(index)?.rows[0]?.media.id??'',indexOfId:(id:string)=>source.indexOfDependency(id)};
+      }
       default: return undefined;
     }
   }
@@ -2072,7 +2081,7 @@ struct Index {
     if (slot==='movie') { return JSON.stringify([scope,slot,this.movieProgressQuery,this.movieProgressOptions]); }
     if (slot==='calendar') { return JSON.stringify([scope,slot,this.calendarQuery,this.showCalendarMode,this.calendarPremieres,this.calendarProtect]); }
     if (slot==='movieCalendar') { return JSON.stringify([scope,slot,this.movieCalendarQuery,this.movieCalendarMode]); }
-    return JSON.stringify([scope,slot,this.mediaMode,this.collectionFilter,this.collectionStatusFilter,this.collectionQuery,this.collectionOptions,this.collectionGrid]);
+    return JSON.stringify([scope,slot,this.mediaMode,this.collectionFilter,this.collectionStatusFilter,this.collectionQuery,this.collectionOptions]);
   }
   private rememberScroll(): void {
     const slot=this.scrollSlot(), rows=this.scrollSource(slot), scroller=this.scrollController(slot);
@@ -2090,7 +2099,7 @@ struct Index {
     this.restoreScroll(slot);
   }
   private restoreScroll(slot: string): void {
-    if (!this.scrollAnchors.has(slot) || this.scrollSlot()!==slot) { return; }
+    if (this.gridPendingSlot===slot || !this.scrollAnchors.has(slot) || this.scrollSlot()!==slot) { return; }
     const context=this.scrollContext(slot), anchor=this.scrollAnchors.pending(slot,context);
     const rows=this.scrollSource(slot), scroller=this.scrollController(slot);
     if (!anchor || !rows || !scroller || this.scrollScheduled===anchor || !resolveAnchor(anchor,context,rows)) { return; }
@@ -2099,7 +2108,7 @@ struct Index {
     // No guessed delay, retained page or repeated scroll timer.
     this.getUIContext().postFrameCallback(new RestoreScrollFrame(()=>{
       if (this.scrollScheduled===anchor) { this.scrollScheduled=undefined; }
-      if (this.scrollSlot()!==slot || this.scrollContext(slot)!==context || this.scrollAnchors.pending(slot,context)!==anchor) { return; }
+      if (this.gridPendingSlot===slot || this.scrollSlot()!==slot || this.scrollContext(slot)!==context || this.scrollAnchors.pending(slot,context)!==anchor) { return; }
       const target=resolveAnchor(anchor,context,rows);
       if (!target) { return; }
       try {
@@ -2110,6 +2119,18 @@ struct Index {
         // A detached controller is retried only by the next native layout/data event.
       }
     }));
+  }
+  private gridAreaChanged(slot:string,width:number):void {
+    if(!this.pageVisible||this.scrollSlot()!==slot||!Number.isFinite(width)||width<=0){return;}
+    const wide=wideGrid(width);
+    if(wide===this.gridWide){return;}
+    this.rememberScroll();this.gridPendingSlot=slot;this.gridWide=wide;
+    this.scheduleLazyRows();
+  }
+  private async changeTabletColumns(value:number):Promise<void>{
+    if(!validTabletColumns(value)||value===this.tabletColumns||!this.settings){return;}
+    try{await this.settings.saveTabletColumns(value);this.tabletColumns=value;}
+    catch(error){this.progressOptionStatus='平板列数设置保存失败。';}
   }
   private viewScope(): string { return this.tab + ':' + this.mediaMode + ':' + this.progressMode + ':' + (this.selectedMedia?.id ?? ''); }
   private viewportChanged(item: Media, season: number, urls: string[], visible: boolean, tab: string, mode: string, slot: string = ''): void {
@@ -2307,10 +2328,11 @@ struct Index {
       const items = this.visibleDiscover();
       const result = this.discoverPageResult();
       const rows: DiscoverItem[][] = [];
-      for (let i=0;i<items.length;i+=2) { rows.push(items.slice(i,i+2)); }
+      const span=discoverGridSpan(this.gridWide);
+      for (let i=0;i<items.length;i+=span) { rows.push(items.slice(i,i+span)); }
       const committed = await this.discoverRows.submit(rows,rows.map((row: DiscoverItem[]) => row.map((item: DiscoverItem) => item.media.id).join(',')),
         rows.map((row: DiscoverItem[]) => this.discoverRowKey(row)),differ,current);
-      if (committed && current()) { if(this.discoverTotal!==result.total){this.discoverTotal=result.total;} if(this.discoverShownPage!==result.page){this.discoverShownPage=result.page;} if(this.discoverPages!==result.pages){this.discoverPages=result.pages;} this.restoreScroll('discover'); }
+      if (committed && current()) { if(this.discoverTotal!==result.total){this.discoverTotal=result.total;} if(this.discoverShownPage!==result.page){this.discoverShownPage=result.page;} if(this.discoverPages!==result.pages){this.discoverPages=result.pages;} if(this.gridPendingSlot==='discover'){this.gridPendingSlot='';} this.restoreScroll('discover'); }
       return;
     }
     if (this.tab === 'search') {
@@ -2347,16 +2369,17 @@ struct Index {
       const rows: CollectionGroup[] = [];
       if (!this.hasAccount() || this.displayCloud()) {
         const label=this.collectionFilter==='hidden'?'隐藏影视':this.collectionFilter==='queue'?'待看清单':'全部';
-        const step=this.collectionGrid?2:1;
+        const step=collectionGridSpan(this.gridWide,this.collectionGrid,this.tabletColumns);
         for(let i=0;i<prepared.length;i+=step){
-          rows.push({key:this.collectionFilter+':'+prepared[i].media.id,label:label,rows:prepared.slice(i,i+step)});
+          const members=prepared.slice(i,i+step);
+          rows.push({key:this.collectionFilter+':'+members.map((row:PersonalLibraryRow)=>row.media.id).join(','),label:label,rows:members});
         }
       }
       this.collectionStage='列表发布';
       const committed = await this.collectionRowsSource().submit(rows, rows.map((group: CollectionGroup) => group.key),
         rows.map((group: CollectionGroup) => this.collectionGroupKey(group)),differ,current);
       if (committed && current() && this.collectionRowsSource().work.publishSummary(summary,this.collectionSummary)) { this.collectionSummary = summary; }
-      if (committed && current()) { recovery.published();this.publishCollectionUi(this.collectionUi.recent,this.collectionUi.other,'',this.collectionUi.retrying);this.restoreScroll('library'); }
+      if (committed && current()) { recovery.published();this.publishCollectionUi(this.collectionUi.recent,this.collectionUi.other,'',this.collectionUi.retrying);if(this.gridPendingSlot==='library'){this.gridPendingSlot='';}this.restoreScroll('library'); }
       return;
     }
     if (this.tab !== 'progress' || this.progressMode !== 'next') { return; }
@@ -4833,13 +4856,14 @@ struct Index {
   private visibleDiscover(): DiscoverItem[] { return this.discoverPageResult().items; }
 
   @Builder
-  discoverCard(item: DiscoverItem) {
+  discoverCard(item: DiscoverItem, gridSlot:string) {
     Column({space:4}){
       PosterTile({uri:this.artwork(item.media),title:this.displayTitle(item.media),subtitle:(item.media.year>0?item.media.year.toString():'年份未知')+(item.rating>0?' · ★ '+item.rating.toFixed(1):''),
-        onOpen:()=>{this.openDetail(item.media);},onFailure:(uri:string)=>{this.artworkFailed(item.media,uri);}})
+        onOpen:()=>{this.openDetail(item.media);},onMenu:()=>{this.openGridMenu(item.media,'discover');},onFailure:(uri:string)=>{this.artworkFailed(item.media,uri);}})
       this.showProgressActions(item.media)
-    }.width('48%').padding({bottom:4})
-      .onVisibleAreaChange([0],(visible:boolean,ratio:number)=>{this.viewportChanged(item.media,0,item.posterUrls,visible&&ratio>0,'discover','');})
+    }.layoutWeight(1).padding({bottom:4})
+      .onVisibleAreaChange([0],(visible:boolean,ratio:number)=>{this.viewportChanged(item.media,0,item.posterUrls,visible&&ratio>0,'discover','',gridSlot);})
+      .onDisAppear(()=>{this.viewportChanged(item.media,0,item.posterUrls,false,'discover','',gridSlot);})
   }
 
   @Builder
@@ -4907,14 +4931,16 @@ struct Index {
       if (this.clientId) {
         LazyForEach(this.discoverRows, (row: DiscoverItem[]) => {
           ListItem() {
-            Row({ space: 8 }) {
-              ForEach(row,(item: DiscoverItem) => { this.discoverCard(item) },(item: DiscoverItem) => this.discoverRowKey([item]))
-            }.width('100%').justifyContent(FlexAlign.SpaceBetween)
+            Row({ space: 4 }) {
+              ForEach(row,(item: DiscoverItem) => { this.discoverCard(item,row.map((entry:DiscoverItem)=>entry.media.id).join(',')) },(item: DiscoverItem) => this.discoverRowKey([item]))
+              ForEach(gridEmptySlots(row.length,discoverGridSpan(this.gridWide)),(slot:number)=>{Blank().layoutWeight(1)},(slot:number)=>slot.toString())
+            }.width('100%').alignItems(VerticalAlign.Top)
           }
         }, (row: DiscoverItem[]) => this.discoverRows.keyFor(row.map((item: DiscoverItem) => item.media.id).join(',')))
         
       }
     }.width('100%').height('100%').padding(16)
+      .onAreaChange((_old:Area,area:Area)=>{this.gridAreaChanged('discover',Number(area.width));})
       .onScrollIndex((start: number,end: number,center: number)=>{ this.onListScroll('discover',start); })
   }
 
@@ -5073,7 +5099,7 @@ struct Index {
 
   private showDisplayKey(): string { return JSON.stringify([this.progressSortKey(this.nextQuery),this.nextPage,this.progressPrefs.upcomingCollapsed,this.progressPrefs.holdCollapsed]); }
   private movieDisplayKey(): string { return JSON.stringify([this.movieSortKey(this.movieProgressQuery,new Date().toISOString().substring(0,10)),this.movieProgressPage]); }
-  private collectionDisplayKey(): string { return JSON.stringify([this.collectionSortKey(),this.collectionPage,this.collectionGrid]); }
+  private collectionDisplayKey(): string { return JSON.stringify([this.collectionSortKey(),this.collectionPage,this.collectionGrid,this.gridWide,this.tabletColumns]); }
   private progressBusinessKey(): string {
     const prefs = this.progressPrefs;
     return JSON.stringify([this.displayRevisions.show,this.candidateScope(),
@@ -5681,6 +5707,11 @@ struct Index {
     return this.progressFlags.length ? this.flagIndex.get(item.id) : undefined;
   }
 
+  private openGridMenu(item:Media,slot:string):void{
+    if(!this.pageVisible||this.scrollSlot()!==slot||this.visualFilterKind||this.selectedMedia||!isTraktMedia(item)||item.kind!==this.mediaMode){return;}
+    const source=this.scrollSource(slot);if(!source||source.indexOfId(item.id)<0){return;}
+    this.progressMenuId=item.id;
+  }
   @Builder
   showProgressActions(item: Media) {
     if (isTraktMedia(item)) {
@@ -5690,6 +5721,18 @@ struct Index {
           .fontSize(12).height(36).backgroundColor(Color.Transparent).fontColor($r('app.color.showly_secondary')).onClick(() => { this.progressMenuId = this.progressMenuId === item.id ? '' : item.id; })
         if (this.progressMenuId === item.id) {
           Flex({wrap:FlexWrap.Wrap}){
+            if((this.tab==='discover'||this.tab==='library')&&!this.selectedMedia&&!this.isHidden(item)){
+              if(item.kind==='show'&&!this.isFollowed(item)){
+                Button('加入追剧').fontSize(12).height(36).enabled(this.canChangeTitle(item)).onClick(()=>{this.joinFollowed(item);})
+              }
+              if(item.kind==='movie'){
+                Button(this.detailLibraryRow(item)?.watched?'撤销已看':'标记已看').fontSize(12).height(36).enabled(this.canChangeTitle(item)).onClick(()=>{
+                  if(this.detailLibraryRow(item)?.watched){this.changeMediaIntent(item,'movie','no');}
+                  else{this.chooseWatchTime(this.movieMetadataIndex().get(item.id)?.released??'',(at:number)=>{this.changeMediaIntent(item,'movie','yes',at);});}
+                })
+              }
+              Button(this.detailLibraryRow(item)?.queued?'移出待看':'加入待看').fontSize(12).height(36).enabled(this.canChangeTitle(item)).onClick(()=>{this.changeMediaIntent(item,'watchlist',this.detailLibraryRow(item)?.queued?'no':'yes');})
+            }
             if (!this.isHidden(item)) {
             Button(this.progressFlag(item)?.pinned ? '取消置顶' : '置顶').fontSize(12).height(36).margin({right:4,bottom:4})
               .enabled(this.canEditLibrary() && !this.progressPrefsBusy && !!this.progressFlagScope && !this.localBusy && !this.cloudBusy && !this.syncBusy)
@@ -6793,7 +6836,7 @@ struct Index {
       Row({space:4}){
         Column(){if(this.collectionFilter!=='other'){this.collectionRuleControls()}}.layoutWeight(1)
         FilterChip({label:this.collectionGrid?'海报网格':'文字列表',selected:this.collectionGrid,onSelect:()=>{
-          this.collectionGrid=!this.collectionGrid;this.captureCollectionView();this.scheduleLazyRows();if(this.collectionGrid){this.loadCollectionPosters();}
+          this.rememberScroll();this.gridPendingSlot='library';this.collectionGrid=!this.collectionGrid;this.captureCollectionView();this.scheduleLazyRows();if(this.collectionGrid){this.loadCollectionPosters();}
         }})
       }.width('100%')
       if (this.collectionRuleStatus) { Text(this.collectionRuleStatus).fontSize(12).width('100%') }
@@ -6844,6 +6887,7 @@ struct Index {
         
       }
     }.width('100%').height('100%').padding(16)
+      .onAreaChange((_old:Area,area:Area)=>{this.gridAreaChanged('library',Number(area.width));})
       .onScrollIndex((start: number,end: number,center: number)=>{ this.onListScroll('library',start); })
   }
 
@@ -6973,11 +7017,11 @@ struct Index {
   collectionGroupView(group: CollectionGroup) {
     Column({ space: 8 }) {
       if (this.collectionGrid) {
-        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
+        Row({ space: 4 }) {
           ForEach(group.rows, (row: PersonalLibraryRow) => {
             Column({ space: 6 }) {
               PosterTile({uri:this.artwork(row.media),title:this.displayLabel(row.media),subtitle:businessLibraryLabel(row),
-                onOpen:()=>{this.openDetail(row.media);},onFailure:(uri:string)=>{this.artworkFailed(row.media,uri);}})
+                onOpen:()=>{this.openDetail(row.media);},onMenu:()=>{this.openGridMenu(row.media,'library');},onFailure:(uri:string)=>{this.artworkFailed(row.media,uri);}})
               this.collectionSpoilerDetails(row.media)
               this.showProgressActions(row.media)
               if (!this.isHidden(row.media) && row.media.kind !== 'show' && this.canEditLibrary()) {
@@ -6985,17 +7029,20 @@ struct Index {
                   .enabled(this.ready && !this.saving && !this.cloudBusy && !this.syncBusy)
                   .onClick(() => { this.toggleCollectionLocal(row.media.id); })
               }
-            }.width('48%').padding({bottom:4})
-              .onVisibleAreaChange([0], (visible: boolean, ratio: number) => { this.viewportChanged(row.media,0,[],visible && ratio > 0,'library',''); })
+            }.layoutWeight(1).padding({bottom:4})
+              .onVisibleAreaChange([0], (visible: boolean, ratio: number) => { this.viewportChanged(row.media,0,[],visible && ratio > 0,'library','',group.key); })
+              .onDisAppear(()=>{this.viewportChanged(row.media,0,[],false,'library','',group.key);})
           }, (row: PersonalLibraryRow) => row.media.id + ':' + businessLibraryLabel(row) + ':' +
             this.artwork(row.media) + ':' + this.displayTitle(row.media)+':'+this.collectionRatingText(row.media)+':'+this.collectionDescription(row.media))
-        }.width('100%')
+          ForEach(gridEmptySlots(group.rows.length,collectionGridSpan(this.gridWide,true,this.tabletColumns)),(slot:number)=>{Blank().layoutWeight(1)},(slot:number)=>slot.toString())
+        }.width('100%').alignItems(VerticalAlign.Top)
       } else {
+        Row({space:4}){
         ForEach(group.rows, (row: PersonalLibraryRow) => {
           Row({ space: 8 }) {
             this.posterImage(row.media, 80, 120)
             Column({ space: 4 }) {
-              Text(this.displayLabel(row.media)).fontSize(16).fontWeight(FontWeight.Medium).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%').onClick(()=>{this.openDetail(row.media);})
+              Text(this.displayLabel(row.media)).fontSize(16).fontWeight(FontWeight.Medium).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%').onClick(()=>{this.openDetail(row.media);}).gesture(LongPressGesture().onAction(()=>{this.openGridMenu(row.media,'library');}))
               Text(businessLibraryLabel(row)).fontSize(12).width('100%')
               if(row.media.kind==='show'&&row.effectiveWatched!==undefined&&row.effectiveTotal!==undefined&&row.effectiveTotal>0){
                 Progress({value:Math.min(row.effectiveWatched,row.effectiveTotal),total:row.effectiveTotal,type:ProgressType.Linear}).width('100%').color($r('app.color.showly_accent')).style({strokeWidth:4})
@@ -7008,10 +7055,13 @@ struct Index {
                 .enabled(this.ready && !this.saving && !this.cloudBusy && !this.syncBusy)
                 .onClick(() => { this.toggleCollectionLocal(row.media.id); })
             }
-          }.width('100%')
-            .onVisibleAreaChange([0], (visible: boolean, ratio: number) => { this.viewportChanged(row.media,0,[],visible && ratio > 0,'library',''); })
+          }.layoutWeight(1)
+            .onVisibleAreaChange([0], (visible: boolean, ratio: number) => { this.viewportChanged(row.media,0,[],visible && ratio > 0,'library','',group.key); })
+              .onDisAppear(()=>{this.viewportChanged(row.media,0,[],false,'library','',group.key);})
         }, (row: PersonalLibraryRow) => row.media.id + ':' + businessLibraryLabel(row) + ':' +
           (row.watched ? 'yes' : 'no') + ':' + this.artwork(row.media) + ':' + this.displayTitle(row.media)+':'+this.collectionRatingText(row.media)+':'+this.collectionDescription(row.media))
+        ForEach(gridEmptySlots(group.rows.length,collectionGridSpan(this.gridWide,false,this.tabletColumns)),(slot:number)=>{Blank().layoutWeight(1)},(slot:number)=>slot.toString())
+        }.width('100%').alignItems(VerticalAlign.Top)
       }
     }.width('100%')
   }
@@ -7643,6 +7693,8 @@ struct Index {
                 .onClick(() => { this.changePresentationLanguage('original'); })
             }.width('100%')
 
+        CompactSectionTitle({label:'平板收藏列表列数'})
+        Row({space:4}){ForEach([1,2],(value:number)=>{FilterChip({label:value.toString()+' 列',selected:this.tabletColumns===value,onSelect:()=>{this.changeTabletColumns(value);}})},(value:number)=>value.toString())}.width('100%')
         QuietAction({label:this.progressWatchMode==='ask'?'观看日期：每次询问':'观看日期：现在',onTap:()=>{this.toggleWatchMode();}})
         if(this.progressOptionStatus){Text(this.progressOptionStatus).fontSize(12).width('100%')}
       }else if(this.settingsSection==='appearance'){

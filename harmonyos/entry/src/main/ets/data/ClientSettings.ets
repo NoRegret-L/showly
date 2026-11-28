@@ -1,3 +1,4 @@
+import { validTabletColumns } from '../model/GridLayout';
 import { WatchOptions,validWatchOptions } from '../model/AvailabilityRules';
 import { validCollectionRecentAmount, CollectionSpoilers, defaultCollectionSpoilers } from '../model/CollectionViewOwner';
 import { preferences } from '@kit.ArkData';
@@ -21,6 +22,8 @@ export class ClientSettings {
   }
   loadWatchOptions():WatchOptions{try{const raw=this.storage.getSync('watch_options','');const value=JSON.parse(typeof raw==='string'?raw:'') as WatchOptions;if(validWatchOptions(value)){return value;}}catch(error){}return {enabled:false,region:'us'};}
   async saveWatchOptions(value:WatchOptions):Promise<void>{if(!validWatchOptions(value)){throw new Error('Invalid watch options');}await this.storage.put('watch_options',JSON.stringify(value));await this.storage.flush();}
+  loadTabletColumns():number{const value=this.storage.getSync('tablet_columns',2);return typeof value==='number'&&validTabletColumns(value)?value:2;}
+  async saveTabletColumns(value:number):Promise<void>{if(!validTabletColumns(value)){throw new Error('Invalid tablet columns');}await this.storage.put('tablet_columns',value);await this.storage.flush();}
   loadLanguage(): string { return this.storage.getSync('presentation_language', 'zh') === 'original' ? 'original' : 'zh'; }
   async saveLanguage(language: string): Promise<void> {
     if (language !== 'zh' && language !== 'original') { throw new Error('Invalid language'); }
