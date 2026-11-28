@@ -1,3 +1,4 @@
+import { ArtworkImage } from './ArtworkImage';
 // Android baseline: 36dp scrollable tabs, 40dp progress actions, 4dp media corners.
 @Component
 export struct CompactTab {
@@ -67,5 +68,22 @@ export struct SettingsEntry{
       }.width('100%').padding({top:12,bottom:12}).accessibilityText(this.label).onClick(()=>{this.onTap();})
       Divider().color($r('app.color.showly_line'))
     }.width('100%')
+  }
+}
+
+// Shared visual tile. Parent owns identity, visibility, and business actions.
+@Component
+export struct PosterTile{
+  @Prop uri:string='';
+  @Prop title:string='';
+  @Prop subtitle:string='';
+  onOpen:()=>void=()=>{};
+  onFailure:(uri:string)=>void=()=>{};
+  build(){
+    Column({space:4}){
+      ArtworkImage({uri:this.uri,widthValue:'100%',ratio:2/3,corner:4,onFailure:(uri:string)=>{this.onFailure(uri);}})
+      Text(this.title).fontSize(12).fontWeight(FontWeight.Medium).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%')
+      if(this.subtitle){Text(this.subtitle).fontSize(12).fontColor($r('app.color.showly_secondary')).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%')}
+    }.width('100%').onClick(()=>{this.onOpen();})
   }
 }

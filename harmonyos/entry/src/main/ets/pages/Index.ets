@@ -1,5 +1,5 @@
 import { primaryChromeVisible, detailListCurrent, validSettingsSection } from '../model/ScreenNavigation';
-import { CompactTab, QuietAction, FilterChip, CompactSectionTitle, SettingsEntry } from './ShowlyVisual';
+import { CompactTab, QuietAction, FilterChip, CompactSectionTitle, SettingsEntry, PosterTile } from './ShowlyVisual';
 import { filterDraftToggle, discoverGenreLabel, visualFilterAllowed, visualFilterMatches } from '../model/VisualFilters';
 import { TitleMembershipActions, MediaRecoveryNotice } from './TitleMembershipActions';
 import { readPreparedObservation } from '../data/BackgroundObservation';
@@ -480,6 +480,7 @@ struct Index {
   @State progressOptionStatus: string = '';
   @State @Watch('onShowViewChanged') nextFilter: string = 'all';
   @State progressMenuId: string = '';
+  private progressMenuScope:string='';
   @State @Watch('onCollectionViewChanged') collectionStatusFilter: string = 'all';
   @State @Watch('onShowViewChanged') nextQuery: string = '';
   @State @Watch('onShowViewChanged') nextPage: number = 1;
@@ -2153,6 +2154,8 @@ struct Index {
     return visualFilterMatches(this.visualFilterKind,this.filterScope,this.visualFilterScope(),this.pageVisible,!!this.selectedMedia,this.tab,this.progressMode,this.collectionFilter);
   }
   private onPresentationChanged(): void {
+    const menuScope=JSON.stringify([this.currentSearchAccount(),this.viewScope(),this.collectionFilter]);
+    if(menuScope!==this.progressMenuScope){this.progressMenuScope=menuScope;this.progressMenuId='';}
     if(this.detailListsOpen&&!this.detailListsCurrent()){this.closeDetailLists();}
     if(this.visualFilterKind&&!this.visualFilterCurrent()){this.closeVisualFilters();}
     this.updateCacheLifecycle();
@@ -4831,17 +4834,12 @@ struct Index {
 
   @Builder
   discoverCard(item: DiscoverItem) {
-    Column({ space: 6 }) {
-      ArtworkImage({uri:this.artwork(item.media),widthValue:'100%',ratio:2/3,corner:4,onFailure:(uri:string)=>{this.artworkFailed(item.media,uri);}})
-      Text(this.displayTitle(item.media)).fontSize(15).fontWeight(FontWeight.Medium)
-        .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-      Text((item.media.year > 0 ? item.media.year.toString() : '年份未知') +
-        (item.rating > 0 ? ' · ★ ' + item.rating.toFixed(1) : ''))
-        .fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')
+    Column({space:4}){
+      PosterTile({uri:this.artwork(item.media),title:this.displayTitle(item.media),subtitle:(item.media.year>0?item.media.year.toString():'年份未知')+(item.rating>0?' · ★ '+item.rating.toFixed(1):''),
+        onOpen:()=>{this.openDetail(item.media);},onFailure:(uri:string)=>{this.artworkFailed(item.media,uri);}})
       this.showProgressActions(item.media)
-    }.width('48%').padding({ bottom: 12 })
-      .onVisibleAreaChange([0], (visible: boolean, ratio: number) => { this.viewportChanged(item.media,0,item.posterUrls,visible && ratio > 0,'discover',''); })
-      .onClick(() => { this.openDetail(item.media); })
+    }.width('48%').padding({bottom:4})
+      .onVisibleAreaChange([0],(visible:boolean,ratio:number)=>{this.viewportChanged(item.media,0,item.posterUrls,visible&&ratio>0,'discover','');})
   }
 
   @Builder
@@ -4879,7 +4877,6 @@ struct Index {
       ListItem() {
         Column({ space: 12 }) {
           if (this.presentationStatus) { Text(this.presentationStatus).fontSize(12).width('100%') }
-      Text(this.mediaMode === 'show' ? '发现剧集' : '发现电影').fontSize(25).fontWeight(FontWeight.Bold).width('100%')
       if (!this.clientId) {
         Text('请先在账户页配置自己的 Trakt Client ID。').fontSize(14)
         Button('前往账户').onClick(() => { this.navigate('account'); })
@@ -4890,12 +4887,15 @@ struct Index {
           this.discoverModeButton('最近播出', 'recent')
           this.discoverModeButton(this.mediaMode === 'movie' ? '即将上映' : '即将播出', 'anticipated')
         }.width('100%')
-        Row({space:4}){
+        Flex({wrap:FlexWrap.Wrap}){
           FilterChip({label:'类型 '+(this.discoverOptions.genres.length||''),selected:this.discoverOptions.genres.length>0,onSelect:()=>{this.openVisualFilter('discover');}})
           if(this.mediaMode==='show'){FilterChip({label:'电视网 '+(this.discoverOptions.networks.length||''),selected:this.discoverOptions.networks.length>0,onSelect:()=>{this.openVisualFilter('discover');}})}
           FilterChip({label:this.discoverOptions.hideCollection?'隐藏已收藏':'全部影视',selected:this.discoverOptions.hideCollection,onSelect:()=>{this.applyDiscover({mode:this.discoverMode,genres:this.discoverOptions.genres,networks:this.discoverOptions.networks,hideCollection:!this.discoverOptions.hideCollection});}})
         }.width('100%')
-        if(this.discoverStatus){Text(this.discoverStatus).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')}
+        Row({space:4}){
+          if(this.discoverStatus){Text(this.discoverStatus).fontSize(12).fontColor($r('app.color.showly_secondary')).layoutWeight(1)}else{Blank()}
+          QuietAction({label:this.discoverBusy?'加载中…':'刷新榜单',available:!this.discoverBusy&&!this.setupBusy,onTap:()=>{this.loadDiscover(this.discoverPage,true);}})
+        }.width('100%')
         if (this.discoverOptions.hideCollection && (!this.ready || (this.hasAccount() && !this.displayCloud()))) {
           Text('个人库尚未核对，收藏筛选暂不可用；可选择显示已收藏查看公共榜单。').fontSize(12).width('100%')
           this.librarySyncNotice()
@@ -4908,7 +4908,7 @@ struct Index {
         LazyForEach(this.discoverRows, (row: DiscoverItem[]) => {
           ListItem() {
             Row({ space: 8 }) {
-              ForEach(row,(item: DiscoverItem) => { this.discoverCard(item) },(item: DiscoverItem) => item.media.id + ':' + this.artwork(item.media) + ':' + this.displayTitle(item.media))
+              ForEach(row,(item: DiscoverItem) => { this.discoverCard(item) },(item: DiscoverItem) => this.discoverRowKey([item]))
             }.width('100%').justifyContent(FlexAlign.SpaceBetween)
           }
         }, (row: DiscoverItem[]) => this.discoverRows.keyFor(row.map((item: DiscoverItem) => item.media.id).join(',')))
@@ -5689,18 +5689,18 @@ struct Index {
           this.isHidden(item) ? '更多 · 已隐藏' : this.progressFlag(item)?.held ? '更多 · 暂缓中' : this.progressFlag(item)?.pinned ? '更多 · 置顶' : '更多')
           .fontSize(12).height(36).backgroundColor(Color.Transparent).fontColor($r('app.color.showly_secondary')).onClick(() => { this.progressMenuId = this.progressMenuId === item.id ? '' : item.id; })
         if (this.progressMenuId === item.id) {
-          Row({ space: 4 }) {
+          Flex({wrap:FlexWrap.Wrap}){
             if (!this.isHidden(item)) {
-            Button(this.progressFlag(item)?.pinned ? '取消置顶' : '置顶').layoutWeight(1).fontSize(12)
+            Button(this.progressFlag(item)?.pinned ? '取消置顶' : '置顶').fontSize(12).height(36).margin({right:4,bottom:4})
               .enabled(this.canEditLibrary() && !this.progressPrefsBusy && !!this.progressFlagScope && !this.localBusy && !this.cloudBusy && !this.syncBusy)
               .onClick(() => { this.editProgressFlag(item, 'pin'); })
             if (item.kind === 'show') {
-              Button(this.progressFlag(item)?.held ? '取消「暂缓」' : '设为「暂缓中」').layoutWeight(1).fontSize(12)
+              Button(this.progressFlag(item)?.held ? '取消「暂缓」' : '设为「暂缓中」').fontSize(12).height(36).margin({right:4,bottom:4})
                 .enabled(this.canEditLibrary() && !this.progressPrefsBusy && !!this.progressFlagScope && !this.localBusy && !this.cloudBusy && !this.syncBusy)
                 .onClick(() => { this.editProgressFlag(item, 'hold'); })
             }
             }
-            Button(this.isHidden(item) ? '取消隐藏' : '隐藏').layoutWeight(1).fontSize(12)
+            Button(this.isHidden(item) ? '取消隐藏' : '隐藏').fontSize(12).height(36).margin({right:4,bottom:4})
               .enabled(!!this.collectionScope && !this.collectionEditBusy && !this.progressPrefsBusy && !this.cloudBusy && !this.localBusy && !this.syncBusy && !this.saving && this.canEditLibrary())
               .onClick(() => { this.editHidden(item); })
           }.width('100%')
@@ -6757,7 +6757,7 @@ struct Index {
         Column({ space: 12 }) {
           if (this.presentationStatus) { Text(this.presentationStatus).fontSize(12).width('100%') }
       Row({ space: 8 }) {
-        Text('收藏').fontSize(25).fontWeight(FontWeight.Bold).layoutWeight(1)
+        Text(this.mediaMode==='show'?'我的剧集':'我的电影').fontSize(18).fontWeight(FontWeight.Medium).layoutWeight(1)
         Image($r('app.media.nav_ic_search')).width(36).height(36).padding(8)
           .fillColor(this.collectionSearchOpen?$r('app.color.showly_accent'):$r('app.color.showly_secondary'))
           .accessibilityText(this.collectionSearchOpen?'关闭搜索':'搜索').onClick(()=>{
@@ -6784,13 +6784,18 @@ struct Index {
         Text('请返回列表总览。').fontSize(12).width('100%')
       } else {
       if(this.collectionSearchOpen || this.collectionQuery.length>0){
-      TextInput({ placeholder: this.mediaMode === 'show' ? '搜索收藏剧集' : '搜索收藏电影', text: this.collectionQuery })
+      TextInput({ placeholder: this.mediaMode === 'show' ? '搜索收藏剧集' : '搜索收藏电影', text: this.collectionQuery }).height(40)
         .onChange((value: string) => {
           this.collectionQuery = value;
           this.resetCollection();
         }).onSubmit(() => { if (this.collectionGrid) { this.loadCollectionPosters(); } })
       }
-      if (this.collectionFilter !== 'other') { this.collectionRuleControls() }
+      Row({space:4}){
+        Column(){if(this.collectionFilter!=='other'){this.collectionRuleControls()}}.layoutWeight(1)
+        FilterChip({label:this.collectionGrid?'海报网格':'文字列表',selected:this.collectionGrid,onSelect:()=>{
+          this.collectionGrid=!this.collectionGrid;this.captureCollectionView();this.scheduleLazyRows();if(this.collectionGrid){this.loadCollectionPosters();}
+        }})
+      }.width('100%')
       if (this.collectionRuleStatus) { Text(this.collectionRuleStatus).fontSize(12).width('100%') }
       if (this.collectionOptions.sort==='userRating' && (this.mediaMode==='movie'?this.movieCollectionRatingStatus:this.collectionRatingStatus)) {
         Row({space:6}) {
@@ -6805,9 +6810,9 @@ struct Index {
           ForEach(this.collectionUi.recent, (row: PersonalLibraryRow) => {
             Column({space:4}){
               if(this.collectionFanart.get(row.media.id)){
-                ArtworkImage({uri:this.collectionFanart.get(row.media.id)??'',widthValue:'100%',ratio:16/9,corner:8,onFailure:(uri:string)=>{this.recentFanartFailed(row.media,uri);}})
+                ArtworkImage({uri:this.collectionFanart.get(row.media.id)??'',widthValue:'100%',ratio:16/9,corner:4,onFailure:(uri:string)=>{this.recentFanartFailed(row.media,uri);}})
               }else{
-                Column(){Text('背景图').fontSize(12).fontColor($r('app.color.showly_secondary'))}.width('100%').aspectRatio(16/9).justifyContent(FlexAlign.Center).backgroundColor($r('app.color.showly_placeholder')).borderRadius(8)
+                Column(){Text('背景图').fontSize(12).fontColor($r('app.color.showly_secondary'))}.width('100%').aspectRatio(16/9).justifyContent(FlexAlign.Center).backgroundColor($r('app.color.showly_placeholder')).borderRadius(4)
               }
               Text(this.displayTitle(row.media)).fontSize(13).maxLines(2).width('100%')
             }.width('48%').padding({bottom:8}).onClick(()=>{this.openDetail(row.media);})
@@ -6821,16 +6826,7 @@ struct Index {
         if (!this.collectionSummary.total && !this.cloudBusy && !this.localBusy) { Text(collectionEmptyText(this.collectionHasFilters(),this.collectionFilter)).fontSize(14).width('100%').textAlign(TextAlign.Center).padding(16) }
         Text('共 ' + this.collectionSummary.total + ' 部').fontSize(14)
       } else { Row({space:8}){LoadingProgress().width(24).height(24).color($r('app.color.showly_accent'));Text('正在更新列表…').fontSize(13)}.width('100%').justifyContent(FlexAlign.Center) }
-      Row({ space: 8 }) {
-        Button(this.collectionGrid ? '文字列表' : '海报网格').fontSize(12).height(32).backgroundColor($r('app.color.showly_muted_surface')).fontColor($r('app.color.showly_text'))
-          .onClick(() => {
-            this.collectionGrid = !this.collectionGrid;
-            this.captureCollectionView();
-            this.scheduleLazyRows();
-            if (this.collectionGrid) { this.loadCollectionPosters(); }
-          })
-        if (this.collectionGrid && this.collectionBusy) { Text('加载中…').fontSize(12) }
-      }.width('100%')
+      if(this.collectionGrid&&this.collectionBusy){Text('加载中…').fontSize(12)}
       if (this.collectionGrid && this.collectionStatus) { Text(this.collectionStatus).fontSize(12) }
       }
         }.width('100%')
@@ -6980,10 +6976,8 @@ struct Index {
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
           ForEach(group.rows, (row: PersonalLibraryRow) => {
             Column({ space: 6 }) {
-              ArtworkImage({uri:this.artwork(row.media),widthValue:'100%',ratio:2/3,corner:4,onFailure:(uri:string)=>{this.artworkFailed(row.media,uri);}})
-              Text(this.displayLabel(row.media)).fontSize(14).maxLines(2)
-                .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-              Text(businessLibraryLabel(row)).fontSize(11).width('100%')
+              PosterTile({uri:this.artwork(row.media),title:this.displayLabel(row.media),subtitle:businessLibraryLabel(row),
+                onOpen:()=>{this.openDetail(row.media);},onFailure:(uri:string)=>{this.artworkFailed(row.media,uri);}})
               this.collectionSpoilerDetails(row.media)
               this.showProgressActions(row.media)
               if (!this.isHidden(row.media) && row.media.kind !== 'show' && this.canEditLibrary()) {
@@ -6991,9 +6985,8 @@ struct Index {
                   .enabled(this.ready && !this.saving && !this.cloudBusy && !this.syncBusy)
                   .onClick(() => { this.toggleCollectionLocal(row.media.id); })
               }
-            }.width('48%').padding({ bottom: 12 })
+            }.width('48%').padding({bottom:4})
               .onVisibleAreaChange([0], (visible: boolean, ratio: number) => { this.viewportChanged(row.media,0,[],visible && ratio > 0,'library',''); })
-              .onClick(() => { this.openDetail(row.media); })
           }, (row: PersonalLibraryRow) => row.media.id + ':' + businessLibraryLabel(row) + ':' +
             this.artwork(row.media) + ':' + this.displayTitle(row.media)+':'+this.collectionRatingText(row.media)+':'+this.collectionDescription(row.media))
         }.width('100%')
@@ -7002,14 +6995,14 @@ struct Index {
           Row({ space: 8 }) {
             this.posterImage(row.media, 80, 120)
             Column({ space: 4 }) {
-              Text(this.displayLabel(row.media)).width('100%')
+              Text(this.displayLabel(row.media)).fontSize(16).fontWeight(FontWeight.Medium).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%').onClick(()=>{this.openDetail(row.media);})
               Text(businessLibraryLabel(row)).fontSize(12).width('100%')
               if(row.media.kind==='show'&&row.effectiveWatched!==undefined&&row.effectiveTotal!==undefined&&row.effectiveTotal>0){
-                Progress({value:Math.min(row.effectiveWatched,row.effectiveTotal),total:row.effectiveTotal,type:ProgressType.Linear}).width('100%').color($r('app.color.showly_accent'))
+                Progress({value:Math.min(row.effectiveWatched,row.effectiveTotal),total:row.effectiveTotal,type:ProgressType.Linear}).width('100%').color($r('app.color.showly_accent')).style({strokeWidth:4})
               }
               this.collectionSpoilerDetails(row.media)
               this.showProgressActions(row.media)
-            }.layoutWeight(1).onClick(() => { this.openDetail(row.media); })
+            }.layoutWeight(1)
             if (!this.isHidden(row.media) && row.media.kind !== 'show' && this.canEditLibrary()) {
               Button(row.watched ? '撤销已看' : '标记已看').fontSize(12)
                 .enabled(this.ready && !this.saving && !this.cloudBusy && !this.syncBusy)
@@ -7535,51 +7528,45 @@ struct Index {
           TextInput({placeholder:'电影或剧集名称',text:this.title}).layoutWeight(1).height(48).borderRadius(24)
             .onChange((value:string)=>{this.changeSearchText(value);})
             .onSubmit(()=>{this.search();})
-          if(this.title){Button('清空').height(34).fontSize(12).onClick(()=>{this.changeSearchText('');})}
+          if(this.title){QuietAction({label:'清空',onTap:()=>{this.changeSearchText('');}})}
         }.width('100%')
         Row({ space: 8 }) {
-          Button(this.searching ? '重新搜索' : '搜索').layoutWeight(1)
-            .enabled(!this.setupBusy && this.title.trim().length > 0)
-            .onClick(() => { this.search(); })
-          Button('手动添加').layoutWeight(1)
-            .enabled(this.ready && !this.saving && !this.cloudBusy && this.title.trim().length > 0)
-            .onClick(() => {
+          QuietAction({label:this.searching?'重新搜索':'搜索',available:!this.setupBusy&&this.title.trim().length>0,onTap:()=>{this.search();}})
+          QuietAction({label:'手动添加',available:this.ready&&!this.saving&&!this.cloudBusy&&this.title.trim().length>0,onTap:()=>{
               const title: string = this.title.trim();
               const item: Media = { id: 'local:' + title.toLowerCase(), title: title,
                 kind: 'manual', year: 0, watched: false };
               this.add(item);
-            })
+            }})
         }.width('100%')
         if (!this.title.trim() && this.searchRecents.length) {
           Row({space:8}) {
             Text('最近搜索').layoutWeight(1)
-            Button('清除历史').fontSize(12).onClick(()=>{ this.clearSearchHistory(); })
+            QuietAction({label:'清除历史',onTap:()=>{this.clearSearchHistory();}})
           }.width('100%')
           ForEach(this.searchRecents,(query: string)=>{
-            Button(query).fontSize(13).width('100%').onClick(()=>{ this.changeSearchText(query); this.search(); })
+            Row({space:8}){Text(query).fontSize(14).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis}).layoutWeight(1);Text('›').fontSize(18)}.width('100%').height(40).onClick(()=>{this.changeSearchText(query);this.search();})
           })
         }
         if (this.title.trim()) {
           Row({space:6}) {
-            Button('全部').layoutWeight(1).fontSize(12).onClick(()=>{ this.changeSearchOptions('all',this.searchOptions.sort,this.searchOptions.descending); })
-            Button('剧集').layoutWeight(1).fontSize(12).onClick(()=>{ this.changeSearchOptions('show',this.searchOptions.sort,this.searchOptions.descending); })
-            Button('电影').layoutWeight(1).fontSize(12).onClick(()=>{ this.changeSearchOptions('movie',this.searchOptions.sort,this.searchOptions.descending); })
+            FilterChip({label:'全部',selected:this.searchOptions.kind==='all',onSelect:()=>{this.changeSearchOptions('all',this.searchOptions.sort,this.searchOptions.descending);}})
+            FilterChip({label:'剧集',selected:this.searchOptions.kind==='show',onSelect:()=>{this.changeSearchOptions('show',this.searchOptions.sort,this.searchOptions.descending);}})
+            FilterChip({label:'电影',selected:this.searchOptions.kind==='movie',onSelect:()=>{this.changeSearchOptions('movie',this.searchOptions.sort,this.searchOptions.descending);}})
           }.width('100%')
-          Text('类型：'+(this.searchOptions.kind==='show' ? '剧集' : this.searchOptions.kind==='movie' ? '电影' : '全部')).fontSize(12)
           if (this.searchSubmitted) {
-            Row({space:6}) {
-              Button('相关度').layoutWeight(1).fontSize(12).onClick(()=>{ this.changeSearchOptions(this.searchOptions.kind,'rank',this.searchOptions.descending); })
-              Button('名称').layoutWeight(1).fontSize(12).onClick(()=>{ this.changeSearchOptions(this.searchOptions.kind,'title',this.searchOptions.descending); })
-              Button('年份').layoutWeight(1).fontSize(12).onClick(()=>{ this.changeSearchOptions(this.searchOptions.kind,'year',this.searchOptions.descending); })
-              Button(this.searchOptions.descending ? '降序' : '升序').fontSize(12).onClick(()=>{ this.changeSearchOptions(this.searchOptions.kind,this.searchOptions.sort,!this.searchOptions.descending); })
+            Flex({wrap:FlexWrap.Wrap}) {
+              FilterChip({label:'相关度',selected:this.searchOptions.sort==='rank',onSelect:()=>{this.changeSearchOptions(this.searchOptions.kind,'rank',this.searchOptions.descending);}})
+              FilterChip({label:'名称',selected:this.searchOptions.sort==='title',onSelect:()=>{this.changeSearchOptions(this.searchOptions.kind,'title',this.searchOptions.descending);}})
+              FilterChip({label:'年份',selected:this.searchOptions.sort==='year',onSelect:()=>{this.changeSearchOptions(this.searchOptions.kind,'year',this.searchOptions.descending);}})
+              FilterChip({label:this.searchOptions.descending?'降序':'升序',selected:false,onSelect:()=>{this.changeSearchOptions(this.searchOptions.kind,this.searchOptions.sort,!this.searchOptions.descending);}})
             }.width('100%')
-            Text('排序：'+(this.searchOptions.sort==='rank' ? '相关度' : this.searchOptions.sort==='title' ? '名称' : '年份')).fontSize(12)
           }
         }
         if(this.searchSubmitted&&this.searchSnapshot.remoteReady){
           Row({space:6}){
-            Button(this.searchSnapshot.offline?'网络结果':'✓ 网络结果').fontSize(12).layoutWeight(1).onClick(()=>{this.chooseSearchSource(false);})
-            Button(this.searchSnapshot.offline?'✓ 本地补充':'本地补充').fontSize(12).layoutWeight(1).onClick(()=>{this.chooseSearchSource(true);})
+            FilterChip({label:'网络结果',selected:!this.searchSnapshot.offline,onSelect:()=>{this.chooseSearchSource(false);}})
+            FilterChip({label:'本地补充',selected:this.searchSnapshot.offline,onSelect:()=>{this.chooseSearchSource(true);}})
           }.width('100%')
         }
         if(this.searching){LoadingProgress().width(22).height(22)}
@@ -7590,18 +7577,23 @@ struct Index {
       }
         LazyForEach(this.searchRows, (item: Media) => {
           ListItem() {
-          Row({ space: 8 }) {
-            this.posterImage(item, 54, 81)
-            Text(this.displayLabel(item)).layoutWeight(1)
-              .onClick(() => { this.openDetail(item); })
-            if (this.isHidden(item)) { Text('已隐藏').fontSize(12) }
-            if(this.isInLibrary(item)){Text('已收藏').fontSize(11)}
-            Button('详情').fontSize(12).enabled(!this.detailUi.summaryBusy && !this.setupBusy)
-              .onClick(() => { this.openDetail(item); })
-            Button(this.isInLibrary(item) ? '已收藏' : '添加')
-              .enabled(this.ready && !this.saving && !this.cloudBusy && this.canEditLibrary() && !this.isInLibrary(item))
-              .onClick(() => { this.changeMediaIntent(item, 'watchlist', 'yes'); })
-          }.width('100%')
+          Row({space:12}){
+            this.posterImage(item,67,100)
+            Column({space:4}){
+              Text(this.displayTitle(item)).fontSize(16).fontWeight(FontWeight.Medium).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%')
+                .onClick(()=>{this.openDetail(item);})
+              Text((item.year>0?item.year.toString()+' · ':'')+(item.kind==='movie'?'电影':item.kind==='show'?'剧集':'手动')).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')
+              Row({space:4}){
+                if(this.isHidden(item)){Text('已隐藏').fontSize(12).fontColor($r('app.color.showly_secondary'))}
+                if(this.isInLibrary(item)){Text('已收藏').fontSize(11).fontColor($r('app.color.showly_accent'))}
+                Blank()
+              }.width('100%')
+              Row({space:4}){
+                QuietAction({label:'详情',available:!this.detailUi.summaryBusy&&!this.setupBusy,onTap:()=>{this.openDetail(item);}})
+                QuietAction({label:this.isInLibrary(item)?'已收藏':'加入待看',available:this.ready&&!this.saving&&!this.cloudBusy&&this.canEditLibrary()&&!this.isInLibrary(item),onTap:()=>{this.changeMediaIntent(item,'watchlist','yes');}})
+              }.width('100%')
+            }.layoutWeight(1)
+          }.width('100%').padding({top:4,bottom:4})
             .onVisibleAreaChange([0], (visible: boolean, ratio: number) => { this.viewportChanged(item,0,[],visible && ratio > 0,'search',''); })
           }
         }, (item: Media) => this.searchRows.keyFor(item.id))

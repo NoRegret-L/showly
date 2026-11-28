@@ -92,3 +92,21 @@ assert(!validSettingsSection('unknown'));
 console.log('100 route cycles per primary page, detail-list identity/visibility and settings destination validation passed (host)');
 """)
     subprocess.run(["node","screen.cjs"],cwd=work,check=True)
+
+# Unified poster surfaces; keep original model sources, read and mutation gates.
+discover=p.split("  discoverCard(item: DiscoverItem) {",1)[1].split("  discoverFilterSheet()",1)[0]
+assert "PosterTile({" in discover and "this.artwork(item.media)" in discover
+assert "this.showProgressActions(item.media)" in discover and "this.viewportChanged(" in discover
+assert "this.loadDiscover(this.discoverPage,true)" in p
+search=p.split("  searchView() {",1)[1].split("  visualFilterLayer()",1)[0]
+for key in ("posterImage(item,67,100)","LazyForEach(this.searchRows","this.search()","this.add(item)","this.changeSearchOptions(","this.chooseSearchSource(","this.clearSearchHistory()","this.changeMediaIntent(item,'watchlist','yes')","this.canEditLibrary()","viewportChanged"):
+    assert key in search
+group=p.split("  collectionGroupView(group: CollectionGroup) {",1)[1].split("  private async loadProgress(",1)[0]
+for key in ("PosterTile({","this.showProgressActions(row.media)","this.collectionSpoilerDetails(row.media)","this.toggleCollectionLocal(row.media.id)","this.canEditLibrary()","viewportChanged"):
+    assert key in group
+assert "}.layoutWeight(1).onClick(() => { this.openDetail(row.media); })" not in group
+assert "this.progressMenuScope=menuScope;this.progressMenuId='';" in p
+tile=(root/"ShowlyVisual.ets").read_text()
+assert "export struct PosterTile" in tile and "ratio:2/3,corner:4" in tile
+assert "this.captureCollectionView();this.scheduleLazyRows()" in p
+print("Shared poster tile, compact search filters, isolated detail taps and collection action contracts passed")
