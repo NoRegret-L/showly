@@ -10,7 +10,7 @@ assert "chooseWatchTime" in row and "markNext(row,at)" in row and "!row.upcoming
 assert "viewportChanged" in row and "showProgressActions(row.media)" in row
 assert "LazyForEach(this.showRows" in p and "LazyForEach(this.movieRowsSource" in p
 assert "progressSearchOpen||this.nextQuery" in p and "progressSearchOpen||this.movieProgressQuery" in p
-assert "this.applyDiscoverDraft()" in p and "discoverFiltersOpen" in p
+assert "this.applyDiscoverDraft()" in p and "visualFilterKind" in p
 assert "this.toggleWatchMode()" in p and "this.progressOptionsView()" in p
 assert "CompactTab" in p and "QuietAction" in p
 art=(root/"ArtworkImage.ets").read_text()
@@ -21,11 +21,16 @@ for variant in ("base","dark"):
         assert key in colors
 print("Visual source layout contracts: progress, controls, virtualization, artwork and theme resources passed")
 
-for key, builder in (("progressOptions","progressFilterSheet"),("discoverFiltersOpen","discoverFilterSheet"),("collectionOptionsOpen","collectionFilterSheet")):
-    assert ".bindSheet($$this."+key+",this."+builder+"()" in p
-assert "this.filterScope===this.visualFilterScope()" in p
+# Filter UI must be an in-tree sibling, not competing bindSheet attributes.
+for state in ("progressOptions","discoverFiltersOpen","collectionOptionsOpen"):
+    assert ".bindSheet($$this."+state not in p
+assert "Stack({alignContent:Alignment.TopStart})" in p
+assert "if(this.visualFilterKind){this.visualFilterLayer()}" in p
+assert ".enabled(!this.visualFilterKind)" in p
+assert "visualFilterMatches(this.visualFilterKind,this.filterScope,this.visualFilterScope()" in p
 assert "this.closeVisualFilters()" in p and "filterDraftToggle" in p
 assert "discoverGenreLabel(genre)" in p and "ForEach(DISCOVER_NETWORKS" in p
 assert "this.applyDiscoverDraft();this.closeVisualFilters();" in p
 assert "this.collectionFilterPanel()" in p
-print("Root-mounted filters, scoped dismissal, Chinese discovery labels and existing action wiring passed")
+assert "if(this.visualFilterKind){this.closeVisualFilters();return true;}" in p
+print("Single root filter layer, scoped dismissal, Chinese discovery labels and existing action wiring passed")

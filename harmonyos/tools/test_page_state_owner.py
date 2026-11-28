@@ -11,14 +11,34 @@ with tempfile.TemporaryDirectory() as tmp:
 interface DataChangeListener { onDataReloaded():void; onDataAdd(i:number):void; onDataDelete(i:number):void; onDataMove(i:number,j:number):void; onDataChange(i:number):void; }
 interface IDataSource { totalCount():number; getData(i:number):unknown; registerDataChangeListener(l:DataChangeListener):void; unregisterDataChangeListener(l:DataChangeListener):void; }
 """)
-    subprocess.run(["tsc","--strict","--target","ES2020","--module","commonjs","arkui.d.ts","PageStateOwner.ts","CollectionViewOwner.ts"],cwd=work,check=True)
+    subprocess.run(["tsc","--strict","--target","ES2020","--module","commonjs","arkui.d.ts","PageStateOwner.ts","CollectionViewOwner.ts","VisualFilters.ts"],cwd=work,check=True)
     (work/"test.cjs").write_text("""
 const assert=require('node:assert/strict');
 const {PageStateOwner,PageWorkSet,PageSortJobs}=require('./PageStateOwner');
 const {planListDiff}=require('./ListDiff');
 const {CollectionViewOwner,COLLECTION_NETWORK_GROUPS,COLLECTION_GENRES,toggleCollectionSelection,CollectionDependencyVersions,CollectionMetadataVersions,CollectionRatingRequest,CollectionRecoveryOwner,emptyCollectionUi,collectionUiNext,collectionSpoilerText,progressRatingSpoilerText,COLLECTION_RECENT_AMOUNTS,validCollectionRecentAmount,collectionEmptyText}=require('./CollectionViewOwner');
 const {ConsumerReadFlight}=require('./ReadFlight');
+const {visualFilterAllowed,visualFilterMatches,filterDraftToggle,discoverGenreLabel}=require('./VisualFilters');
 (async()=>{
+ for(const [kind,tab] of [['progress','progress'],['discover','discover'],['collection','library']]){
+  const scope='account-A:'+tab+':show:next:mine';
+  assert(visualFilterAllowed(kind,tab,'next','mine'));
+  for(let i=0;i<100;i++){
+   // Repeated ordinary publication with the same identity must not dismiss.
+   assert(visualFilterMatches(kind,scope,scope,true,false,tab,'next','mine'));
+   assert(!visualFilterMatches(kind,scope,'account-B:'+tab,true,false,tab,'next','mine'));
+   assert(!visualFilterMatches(kind,scope,scope,false,false,tab,'next','mine'));
+   assert(!visualFilterMatches(kind,scope,scope,true,true,tab,'next','mine'));
+   assert(!visualFilterMatches('',scope,scope,true,false,tab,'next','mine'));
+  }
+ }
+ assert(!visualFilterAllowed('collection','library','next','lists'));
+ assert(!visualFilterAllowed('progress','progress','calendar','mine'));
+ assert(!visualFilterAllowed('discover','library','next','mine'));
+ let draft='drama';const applied=draft;
+ draft=filterDraftToggle(draft,'science-fiction');assert.equal(applied,'drama');assert.equal(draft,'drama,science-fiction');
+ assert.equal(filterDraftToggle(draft,'science-fiction'),'drama');assert.equal(discoverGenreLabel('science-fiction'),'科幻');
+ console.log('Visual filter route/identity fence: 100 rounds per surface, stable publication, dismissal and draft semantics passed (host)');
  for(const size of [393,10000]){
   const ui=emptyCollectionUi();assert.strictEqual(collectionUiNext(ui,ui.recent,false,'',false),ui);
   const changedUi=collectionUiNext(ui,ui.recent,false,'error',true);assert.equal(changedUi.revision,1);assert.equal(ui.error,'');
@@ -248,11 +268,12 @@ assert ".bindSheet(" not in controls and "this.collectionFilterPanel()" not in c
 assert "this.openVisualFilter('collection')" in controls
 assert "this.visualFilterCurrent()&&this.tab==='library'&&this.collectionFilter!=='lists'" in sheet
 assert "this.collectionFilterPanel()" in sheet
-assert page.count(".bindSheet($$this.collectionOptionsOpen,this.collectionFilterSheet()")==1
-assert "this.filterScope===this.visualFilterScope()" in page
-assert "this.filterScope=this.visualFilterScope()" in page
+assert ".bindSheet($$this.collectionOptionsOpen" not in page
+assert "if(this.visualFilterKind){this.visualFilterLayer()}" in page
+assert "visualFilterMatches(this.visualFilterKind,this.filterScope,this.visualFilterScope()" in page
+assert "this.filterScope=scope;this.visualFilterKind=kind" in page
 assert "this.tab === 'library' && value !== 'library'" in page
-assert "this.collectionOptionsOpen=false;" in page
+assert "this.visualFilterKind='';this.filterScope='';" in page
 assert "this.closeVisualFilters();" in page.split("  private navigate(value: string): void {",1)[1].split("  }",1)[0]
 assert "this.closeVisualFilters();" in page.split("  onPageHide(): void {",1)[1].split("  }",1)[0]
 assert "this.settings.loadCollectionRecentAmount()" in page

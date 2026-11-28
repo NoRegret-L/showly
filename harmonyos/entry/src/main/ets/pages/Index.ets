@@ -1,5 +1,5 @@
 import { CompactTab, QuietAction, FilterChip } from './ShowlyVisual';
-import { filterDraftToggle, discoverGenreLabel } from '../model/VisualFilters';
+import { filterDraftToggle, discoverGenreLabel, visualFilterAllowed, visualFilterMatches } from '../model/VisualFilters';
 import { TitleMembershipActions, MediaRecoveryNotice } from './TitleMembershipActions';
 import { readPreparedObservation } from '../data/BackgroundObservation';
 import { SyncStatusPanel } from './SyncStatusPanel';
@@ -469,10 +469,9 @@ struct Index {
   @State @Watch('onFlagsChanged') progressFlags: ProgressFlag[] = [];
   @State progressFlagScope: string = '';
   @State progressPrefsBusy: boolean = false;
-  @State progressOptions: boolean = false;
+  @State visualFilterKind: string = '';
   private filterScope: string = '';
   @State progressSearchOpen: boolean = false;
-  @State discoverFiltersOpen: boolean = false;
   @State progressDaysInput: string = '30';
   @State progressOptionStatus: string = '';
   @State @Watch('onShowViewChanged') nextFilter: string = 'all';
@@ -583,7 +582,6 @@ struct Index {
   @State @Watch('onCollectionStateChanged') collectionState: CollectionState = emptyCollectionState();
   @State collectionScope: string = '';
   @State @Watch('onCollectionViewChanged') collectionOptions: CollectionOptions = defaultCollection();
-  @State collectionOptionsOpen: boolean = false;
   @State collectionSearchOpen: boolean = false;
   private showCollectionView:CollectionViewOwner=new CollectionViewOwner();
   private movieCollectionView:CollectionViewOwner=new CollectionViewOwner();
@@ -591,7 +589,7 @@ struct Index {
   private captureCollectionView():void{this.collectionViewOwner().update(this.collectionFilter,this.collectionQuery,this.collectionStatusFilter,this.collectionGrid,this.collectionSearchOpen);}
   private restoreCollectionView():void{
     const view=this.collectionViewOwner().snapshot();
-    this.collectionOptionsOpen=false;this.collectionFilter=view.section;this.collectionQuery=view.query;
+    this.closeVisualFilters();this.collectionFilter=view.section;this.collectionQuery=view.query;
     this.collectionStatusFilter=view.status;this.collectionGrid=view.grid;this.collectionSearchOpen=view.searchOpen;
     this.collectionOptionKey='';this.reloadCollectionOptions();
   }
@@ -901,6 +899,7 @@ struct Index {
   // A busy auth/DB/sync operation no longer drops the network-resume event.
   // Coalesce to a single pending event, not a periodic retry loop.
   private onObservationAuthChanged(): void {
+    if(this.visualFilterKind&&!this.visualFilterCurrent()){this.closeVisualFilters();}
     if (this.manualRunning && !this.signedIn) { this.manualSignal.cancel(); }
     if (this.cloud && this.cloudUuid && traktAuth.cachedAccount(this.clientId)===this.cloudUuid) {
       if (!this.activeCloud()) { this.cloudFresh=false; }
@@ -1727,7 +1726,7 @@ struct Index {
     return true;
   }
   private onLibraryInputChanged(): void {
-    if(this.filterScope&&this.filterScope!==this.visualFilterScope()){this.closeVisualFilters();}
+    if(this.visualFilterKind&&!this.visualFilterCurrent()){this.closeVisualFilters();}
     this.libraryRevision++;this.libraryMemo.clear();
     const pending=this.pendingMediaDelta;this.pendingMediaDelta=undefined;
     let handled=false;
@@ -2129,18 +2128,24 @@ struct Index {
     }
   }
   private closeVisualFilters():void{
-    this.progressOptions=false;this.discoverFiltersOpen=false;this.collectionOptionsOpen=false;this.filterScope='';
+    this.visualFilterKind='';this.filterScope='';
   }
   private visualFilterScope():string{return JSON.stringify([this.currentProgressScope(),this.clientId,this.viewScope(),this.collectionFilter]);}
   private openVisualFilter(kind:string):void{
-    this.closeVisualFilters();this.filterScope=this.visualFilterScope();
-    if(kind==='progress'){this.progressOptions=true;}
-    else if(kind==='discover'){this.discoverGenreDraft=this.discoverOptions.genres.join(',');this.discoverNetworkDraft=this.discoverOptions.networks.join(',');this.discoverFiltersOpen=true;}
-    else if(kind==='collection'){this.collectionOptionsOpen=true;this.requestPresentation();}
+    if(!this.pageVisible||this.selectedMedia||!visualFilterAllowed(kind,this.tab,this.progressMode,this.collectionFilter)){return;}
+    const scope=this.visualFilterScope();
+    if(this.visualFilterKind===kind&&this.filterScope===scope){return;}
+    if(kind==='discover'){
+      this.discoverGenreDraft=this.discoverOptions.genres.join(',');
+      this.discoverNetworkDraft=this.discoverOptions.networks.join(',');
+    }
+    this.filterScope=scope;this.visualFilterKind=kind;
   }
-  private visualFilterCurrent():boolean{return this.pageVisible&&this.filterScope===this.visualFilterScope()&&!this.selectedMedia;}
+  private visualFilterCurrent():boolean{
+    return visualFilterMatches(this.visualFilterKind,this.filterScope,this.visualFilterScope(),this.pageVisible,!!this.selectedMedia,this.tab,this.progressMode,this.collectionFilter);
+  }
   private onPresentationChanged(): void {
-    if(this.filterScope&&this.filterScope!==this.visualFilterScope()){this.closeVisualFilters();}
+    if(this.visualFilterKind&&!this.visualFilterCurrent()){this.closeVisualFilters();}
     this.updateCacheLifecycle();
     this.updateSearchContext();
     const scope = this.viewScope();
@@ -6962,7 +6967,7 @@ struct Index {
         }.width('100%')
       }
       Text('未知添加时间、评分和分类不会被猜测；资料未齐时筛选结果可能不完整。').fontSize(12).width('100%')
-      Button('完成').width('100%').onClick(()=>{this.collectionOptionsOpen=false;})
+      Button('完成').width('100%').onClick(()=>{this.closeVisualFilters();})
     }.width('100%').padding(12).borderRadius(12).backgroundColor($r('app.color.showly_surface'))
   }
 
@@ -7160,7 +7165,7 @@ struct Index {
     this.openDetail(previous).then(()=>{const revision=this.detailRevision;this.getUIContext().postFrameCallback(new RestoreScrollFrame(()=>{if(revision===this.detailRevision&&this.selectedMedia?.id===previous.id){try{this.detailScroller.scrollTo({xOffset:0,yOffset:offset,animation:false});}catch(error){}}}));});return true;
   }
   onBackPress(): boolean {
-    if(this.progressOptions||this.collectionOptionsOpen||this.discoverFiltersOpen){this.closeVisualFilters();return true;}
+    if(this.visualFilterKind){this.closeVisualFilters();return true;}
     if(this.gallerySheetOpen){this.gallerySheetOpen=false;return true;}
     if(this.commentSheetOpen){this.commentSheetOpen=false;return true;}
     if(this.ratingSheetOpen){this.closeRating();return true;}
@@ -7316,7 +7321,7 @@ struct Index {
     this.closeDetail();
     if (this.tab === 'discover' && value !== 'discover') { this.cancelDiscoverRead(); this.discoverBusy = false; }
     if (this.tab === 'library' && value !== 'library') {
-      this.collectionOptionsOpen=false;
+      this.closeVisualFilters();
       if(this.collectionBusy){this.resetCollection();}
     }
     this.tab = value;
@@ -7580,7 +7585,29 @@ struct Index {
       .onScrollIndex((start: number,end: number,center: number)=>{ this.onListScroll('search',start); })
   }
 
+  @Builder
+  visualFilterLayer(){
+    Column({space:0}){
+      Row({space:8}){
+        Button('返回').fontSize(14).height(40).backgroundColor(Color.Transparent).fontColor($r('app.color.showly_text')).onClick(()=>{this.closeVisualFilters();})
+        Text('筛选').fontSize(20).fontWeight(FontWeight.Medium).layoutWeight(1)
+        QuietAction({label:'关闭',onTap:()=>{this.closeVisualFilters();}})
+      }.width('100%').padding({left:12,right:12,top:4,bottom:4})
+      Divider().color($r('app.color.showly_line'))
+      Column(){
+        if(this.visualFilterCurrent()){
+          if(this.visualFilterKind==='progress'){this.progressFilterSheet()}
+          else if(this.visualFilterKind==='discover'){this.discoverFilterSheet()}
+          else if(this.visualFilterKind==='collection'){this.collectionFilterSheet()}
+        }else{
+          Text('页面或账户已变化，请返回后重新打开筛选。').fontSize(14).padding(16).width('100%')
+        }
+      }.width('100%').layoutWeight(1)
+    }.width('100%').height('100%').backgroundColor($r('app.color.showly_background'))
+  }
+
   build() {
+    Stack({alignContent:Alignment.TopStart}){
     Column({ space: 0 }) {
       if(this.tab!=='cloud'){
         Row({space:4}){
@@ -7728,11 +7755,11 @@ struct Index {
       }.padding({ left: 12, right: 12, top: 4, bottom: 4 }).width('100%')
         .backgroundColor($r('app.color.showly_surface')) }
     }.width('100%').height('100%').backgroundColor($r('app.color.showly_background'))
-      .bindSheet($$this.progressOptions,this.progressFilterSheet(),{height:SheetSize.LARGE,showClose:true})
-      .bindSheet($$this.discoverFiltersOpen,this.discoverFilterSheet(),{height:SheetSize.LARGE,showClose:true})
-      .bindSheet($$this.collectionOptionsOpen,this.collectionFilterSheet(),{height:SheetSize.LARGE,showClose:true})
+      .enabled(!this.visualFilterKind)
       .bindSheet($$this.ratingSheetOpen,this.ratingSheet(),{height:SheetSize.MEDIUM,showClose:true})
       .bindSheet($$this.commentSheetOpen,this.commentSheet(),{height:SheetSize.LARGE,showClose:true})
       .bindSheet($$this.gallerySheetOpen,this.gallerySheet(),{height:SheetSize.LARGE,showClose:true})
+      if(this.visualFilterKind){this.visualFilterLayer()}
+    }.width('100%').height('100%')
   }
 }

@@ -12,3 +12,15 @@ export function discoverGenreLabel(slug:string):string{
     default:return slug;
   }
 }
+
+// The filter layer is presentation-only. Ordinary data publications cannot
+// change its route identity; actual route/account changes invalidate it.
+export function visualFilterAllowed(kind:string,tab:string,mode:string,section:string):boolean{
+  if(kind==='progress'){return tab==='progress'&&mode==='next';}
+  if(kind==='discover'){return tab==='discover';}
+  if(kind==='collection'){return tab==='library'&&section!=='lists'&&section!=='other';}
+  return false;
+}
+export function visualFilterMatches(kind:string,captured:string,current:string,visible:boolean,detail:boolean,tab:string,mode:string,section:string):boolean{
+  return !!kind&&!!captured&&captured===current&&visible&&!detail&&visualFilterAllowed(kind,tab,mode,section);
+}
