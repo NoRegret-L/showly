@@ -3983,10 +3983,17 @@ struct Index {
     const store = this.mediaStore;
     if (!this.ready || this.saving || this.syncBusy || !store || !this.canEditLibrary()) { return false; }
     const dateScope = this.currentProgressScope();
+    const client=this.clientId,snapshot=this.activeCloud(),uuid=this.cloudUuid;
+    const current=():boolean=>this.mediaStore===store&&this.clientId===client&&this.currentProgressScope()===dateScope&&this.canEditLibrary()&&this.activeCloud()===snapshot&&this.cloudUuid===uuid;
+    if(!dateScope||!current()||(changes.length>0&&this.manualRunning)){return false;}
     const editVersion=this.mediaInput.version();
     const editIds=new Set<string>(changes.map((change:TitleChange)=>change.id));
     const beforeDates:PersonalLibraryRow[]=changes.length?this.personalLibrary().filter((row:PersonalLibraryRow)=>editIds.has(row.media.id)):[];
+    const lease=changes.length>0?trySyncLease(this.context().filesDir):undefined;
+    if(changes.length>0&&!lease){this.libraryNotice='同步正在运行，暂未修改收藏；请在同步结束后重试。';return false;}
     this.saving = true;
+    let stage='preflight';
+    let committed=false;
     this.clearThreeWayReview();
     this.mediaSelected = undefined;
     this.mediaWatchTime = '';
@@ -3994,13 +4001,14 @@ struct Index {
     this.mediaPreviewStatus = '';
     this.mediaPage = 1;
     try {
-      const snapshot = this.activeCloud();
-      const uuid = this.cloudUuid;
       const scoped = changes.length > 0 && !!snapshot && this.cloudLocalAllowed && !!uuid;
       if (scoped && await this.episodeStore?.boundAccount() !== uuid) { throw new Error('Account mismatch'); }
-      if (!this.canEditLibrary() || snapshot !== this.activeCloud() || uuid !== this.cloudUuid) { throw new Error('Session changed'); }
-      const verified = scoped ? await store.saveTitleEdit(records, changes, uuid, this.clientId,
+      if (!current()||editVersion!==this.mediaInput.version()) { throw new Error('Session changed'); }
+      stage='storage';
+      const verified = scoped ? await store.saveTitleEdit(records, changes, uuid, client,
         new Date(watchTime).toISOString(), this.titleQuickActive()) : await store.save(records);
+      committed=true;stage='presentation';
+      if(!current()){throw new Error('Session changed');}
       this.invalidateMovieCalendar();
       this.publishMediaRecords(verified,records,editVersion,Array.from(editIds));
       this.items = verified.map((record: MediaRecord) => record.media);
@@ -4015,11 +4023,47 @@ struct Index {
       this.migrationStatus = '收藏数据库已就绪 · ' + verified.length + ' 部；旧版 Preferences 保留。';
       return true;
     } catch (error) {
-      this.libraryStatus = '保存或回读失败，已停止写入；请重启应用检查记录，不要清除数据。';
-      this.libraryNotice = '保存失败，请重启应用检查记录。不要清除数据。';
+      const detail=safeSyncError(error as Error);
+      if(stage==='preflight'){
+        this.libraryStatus='账户或收藏版本已变化，未保存。';
+        this.libraryNotice='未写入收藏；请重新核对账户。';
+        return false;
+      }
       this.ready = false;
+      // Commit and publication are separate: never mislabel a verified save as a failed write.
+      this.libraryStatus=committed?'收藏已保存，界面更新未完成。':'收藏写入结果待核对，暂时保护原数据。';
+      this.libraryNotice=this.libraryStatus+' '+detail+'；请点击重新核对本机收藏，不要清除数据。';
       return false;
-    } finally { this.saving = false; }
+    } finally { try{if(lease){releaseSyncLease(lease);}}finally{this.saving = false;} }
+  }
+
+  // Recovery reads the existing database only; never replays the failed edit.
+  private async recoverLocalMedia():Promise<void>{
+    const store=this.mediaStore,scope=this.currentProgressScope(),client=this.clientId;
+    const snapshot=this.activeCloud(),uuid=this.cloudUuid;
+    if(!store||!scope||!this.canEditLibrary()||this.syncPageBusy()||!this.pageVisible){return;}
+    const lease=trySyncLease(this.context().filesDir);
+    if(!lease){this.libraryNotice='同步正在运行，请稍后重新核对。';return;}
+    const current=():boolean=>this.mediaStore===store&&this.clientId===client&&this.currentProgressScope()===scope&&this.canEditLibrary()&&this.activeCloud()===snapshot&&this.cloudUuid===uuid;
+    this.saving=true;
+    try{
+      if(snapshot&&await this.episodeStore?.boundAccount()!==uuid){throw new Error('Account mismatch');}
+      const records=await store.load();
+      if(!current()){throw new Error('Session changed');}
+      this.pendingMediaDelta=undefined;
+      this.mediaInput.rebuild(records);
+      this.personalLibraryIndex.clear();this.libraryIndex.clear();this.libraryMemo.clear();
+      this.mediaRecords=records;this.items=records.map((record:MediaRecord)=>record.media);
+      this.invalidateMovieCalendar();this.resetCollection();
+      this.ready=true;
+      this.libraryStatus='本机收藏已重新核对；未重发操作。';
+      this.libraryNotice='';this.migrationStatus='收藏数据库已就绪 · '+records.length+' 部；旧版 Preferences 保留。';
+      this.projectionPending=true;
+      // Leave existing protected receipts intact; this action does not grant or trigger a write.
+    }catch(error){
+      this.ready=false;
+      this.libraryNotice='本机收藏仍待核对：'+safeSyncError(error as Error)+'。原数据保留，请勿清除数据。';
+    }finally{try{releaseSyncLease(lease);}finally{this.saving=false;}}
   }
 
   private async save(next: Media[], origin: string = 'toggle'): Promise<boolean> {
@@ -4191,9 +4235,13 @@ struct Index {
         .width('100%').enabled(this.canEditLibrary() && this.ready && !this.saving && !this.cloudBusy && !this.syncBusy)
         .onClick(() => { this.changeMediaIntent(item, 'watchlist',
           this.detailLibraryRow(item)?.queued ? 'no' : 'yes'); })
-      if (!this.ready) { Text('收藏暂不可编辑，请检查设置。').fontSize(12).width('100%') }
-      if (this.libraryStatus.includes('失败')) { Text('操作未完成，请检查设置后重试。').fontSize(12).width('100%') }
-      if (this.libraryNotice) { Text(this.libraryNotice).fontSize(12).width('100%') }
+      if (!this.ready) {
+        Text(this.libraryNotice||'本机收藏待核对，写入已保护。').fontSize(12).width('100%')
+        if(this.mediaStore){
+          Button('重新核对本机收藏').width('100%').enabled(!this.syncPageBusy()&&this.canEditLibrary()).onClick(()=>{this.recoverLocalMedia();})
+        }
+      } else if (this.libraryNotice) { Text(this.libraryNotice).fontSize(12).width('100%') }
+      else if (this.libraryStatus.includes('失败')) { Text(this.libraryStatus).fontSize(12).width('100%') }
     }.width('100%').padding(10).backgroundColor($r('app.color.showly_surface')).borderRadius(10)
   }
 

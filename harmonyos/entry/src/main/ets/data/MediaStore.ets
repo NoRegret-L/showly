@@ -1,3 +1,4 @@
+import { safeSyncError } from './SyncDiagnostics';
 import { WatchlistTarget, WatchlistReservation } from '../model/WatchlistBatch';
 import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
@@ -197,25 +198,47 @@ export class MediaStore {
   async saveTitleEdit(records: MediaRecord[], changes: TitleChange[], uuid: string, clientId: string,
     watchedAt: string, allowAuto: boolean): Promise<MediaRecord[]> {
     if (!uuid || !changes.length || !Number.isFinite(Date.parse(watchedAt))) { throw new Error('Invalid title edit'); }
+    validateMediaRecords(records);
+    const snapshot:MediaSnapshot={schema:2,records:records};
+    const payload=JSON.stringify(snapshot);
     const consent = allowAuto ? await this.titleConsent() : undefined;
     const epoch = consent?.uuid === uuid && consent.clientId === clientId ? consent.epoch : 0;
-    this.db.beginTransaction();
+    // A dedicated native transaction owns the intent writes AND their snapshot readback.
+    // Do not read through the general RdbStore connection while this transaction is open.
+    const tx=await this.db.createTransaction();
+    let stage='title-intent';
     try {
+      const index=new Map<string,MediaRecord>();
+      for(const record of records){index.set(record.media.id,record);}
       for (const change of changes) {
-        const record = records.find((row: MediaRecord) => row.media.id === change.id);
+        const record = index.get(change.id);
         if (!record || !commonId(change.domain, change.id) || change.domain === 'episode' ||
             !['yes','no'].includes(change.value) || titleValue(record, change.domain) !== change.value) {
           throw new Error('Invalid title intent');
         }
-        const prior = await this.latestOperation(uuid, change.domain, change.id);
+        const prior=this.decodeLatestOperation(await tx.querySql("SELECT seq,action,state,history_id,watched_at,message FROM media_operation WHERE account_uuid=? AND domain=? AND media_id=? AND state<>'unsent' ORDER BY seq DESC LIMIT 1",[uuid,change.domain,change.id]));
         const permitted = epoch > 0 && autoEligible(change.domain, change.value) && prior?.state !== 'pending';
-        await this.db.executeSql('INSERT OR REPLACE INTO title_intent(account_uuid,domain,media_id,value,epoch,operation_seq,watched_at,state) VALUES(?,?,?,?,?,?,?,?)',
+        await tx.execute('INSERT OR REPLACE INTO title_intent(account_uuid,domain,media_id,value,epoch,operation_seq,watched_at,state) VALUES(?,?,?,?,?,?,?,?)',
           [uuid, change.domain, change.id, change.value, permitted ? epoch : 0, prior?.seq ?? 0, watchedAt, permitted ? 'open' : 'review']);
       }
-      const saved = await this.save(records);
-      this.db.commit();
-      return saved;
-    } catch (error) { this.db.rollBack(); throw new Error('Title edit transaction failed'); }
+      stage='snapshot-write';
+      await tx.execute('UPDATE media_snapshot SET payload=? WHERE slot=1',[payload]);
+      stage='snapshot-readback';
+      const rows=await tx.querySql('SELECT payload FROM media_snapshot WHERE slot=1');
+      let verified:MediaRecord[];
+      try{
+        if(!rows.goToFirstRow()||rows.getString(0)!==payload){throw new Error('Media write verification failed');}
+        const parsed=JSON.parse(rows.getString(0)) as MediaSnapshot;
+        if(parsed.schema!==2){throw new Error('Unknown media schema');}
+        validateMediaRecords(parsed.records);verified=parsed.records;
+      }finally{rows.close();}
+      stage='commit';
+      await tx.commit();
+      return verified;
+    } catch (error) {
+      try{await tx.rollback();}catch(failure){}
+      throw new Error('Title edit '+stage+': '+safeSyncError(error as Error));
+    }
   }
 
   async finishTitleIntent(uuid: string, seq: number, state: string): Promise<void> {
@@ -253,6 +276,10 @@ export class MediaStore {
 
   async latestOperation(uuid: string, domain: string, id: string): Promise<MediaOperation | undefined> {
     const rows = await this.db.querySql("SELECT seq,action,state,history_id,watched_at,message FROM media_operation WHERE account_uuid=? AND domain=? AND media_id=? AND state<>'unsent' ORDER BY seq DESC LIMIT 1", [uuid, domain, id]);
+    return this.decodeLatestOperation(rows);
+  }
+
+  private decodeLatestOperation(rows:relationalStore.ResultSet):MediaOperation|undefined{
     try {
       if (!rows.goToFirstRow()) { return undefined; }
       const op: MediaOperation = { seq: rows.getLong(0), action: rows.getString(1), state: rows.getString(2),

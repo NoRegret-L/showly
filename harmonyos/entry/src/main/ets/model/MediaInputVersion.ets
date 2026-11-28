@@ -59,6 +59,15 @@ export class MediaInputVersion {
     for(const row of verified){this.records.set(row.media.id,row);}
     this.snapshot=verified;this.incrementalOrder=true;this.serial++;return true;
   }
+  // Explicit read-only recovery after a failed display publication.
+  // Keep the serial monotonic: stale asynchronous consumers must not revive.
+  rebuild(records:MediaRecord[]):void{
+    this.keys.clear();this.ids=[];this.records.clear();this.snapshot=undefined;
+    this.projectionPending.clear();this.libraryPending.clear();
+    this.projectionGlobal=true;this.libraryGlobal=true;
+    if(!this.replace(records)){this.snapshot=records;this.serial++;}
+    this.incrementalOrder=false;
+  }
   replace(records:MediaRecord[]):boolean{
     this.serialized=0;
     const next=new Map<string,string>(),nextRecords=new Map<string,MediaRecord>(),ids:string[]=[],changed=new Set<string>();

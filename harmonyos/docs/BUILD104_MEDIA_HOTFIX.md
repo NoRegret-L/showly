@@ -1,0 +1,6 @@
+# Build104 collection hotfix (0.9.3.80)
+User screenshot shows both follow/watchlist disabled after global ready=false. Confirmed source defect: persistMedia catch spans account preflight, DB transaction, projection/cache/UI work; all errors globally disable writes and falsely label postcommit presentation failure as save failure. Original device SDK error not available.
+- Keep existing data and schema. Use dedicated relationalStore Transaction API for scoped title edits, read back exact stored payload on the same transaction connection before commit. Preserve pending receipts and consent. One ID map for edit targets.
+- User title edits acquire same operation lease, preflight identity and input version. Preflight failure never globally disables storage. Postcommit presentation failure is labeled accurately; uncertain store failure stays protected. New explicit read-only recovery rebuilds versioned display from existing validated snapshot, never resends or replays. Account and scope fences retained. No background writes.
+- New regression reproduces unreleased show follow/watchlist transition, 100 rebuild cycles, SQLite rollback and readback, source wiring. Host test is not native device verification. No new dependency or tuning parameter.
+- Build103 release tag remains unchanged. Native CI, closure probe, and real device acceptance required.

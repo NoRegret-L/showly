@@ -55,7 +55,7 @@ def group_compile(projects):
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         hits+=sum(pool.map(compile_group,groups))
 assert len(suite.TESTS)==34 and len(set(suite.TESTS))==34
-SPECIALISTS=["test_custom_lists.py","test_statistics.py","test_list_persistence.py","test_ratings.py","test_people.py","test_availability.py","test_comments.py","test_gallery.py","test_sync_coordinator.py","test_observation_delta.py","test_sync_batch_index.py","test_sync_schedule.py","test_background_observation.py","test_startup_read_state.py","test_manual_sync.py","test_export_evidence.py","test_sync_merge_batch.py","test_sync_metadata_archive.py","test_archive_sync.py","test_sync_run_state.py","test_watchlist_batch.py"]
+SPECIALISTS=["test_custom_lists.py","test_statistics.py","test_list_persistence.py","test_ratings.py","test_people.py","test_availability.py","test_comments.py","test_gallery.py","test_sync_coordinator.py","test_observation_delta.py","test_sync_batch_index.py","test_sync_schedule.py","test_background_observation.py","test_startup_read_state.py","test_manual_sync.py","test_export_evidence.py","test_sync_merge_batch.py","test_sync_metadata_archive.py","test_archive_sync.py","test_sync_run_state.py","test_watchlist_batch.py","test_media_write_recovery.py"]
 specialists_mode='--specialists' in sys.argv[1:]
 tests=SPECIALISTS if specialists_mode else suite.TESTS
 assert len(set(tests))==len(tests)
