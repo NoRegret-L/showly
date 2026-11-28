@@ -34,3 +34,19 @@ assert "this.applyDiscoverDraft();this.closeVisualFilters();" in p
 assert "this.collectionFilterPanel()" in p
 assert "if(this.visualFilterKind){this.closeVisualFilters();return true;}" in p
 print("Single root filter layer, scoped dismissal, Chinese discovery labels and existing action wiring passed")
+
+# Calendar and episode contracts: upstream 80x120 poster and compact actions,
+# unchanged virtual source, row identity and read/edit guards.
+show_calendar=p.split("  calendarView() {",1)[1].split("  private movieSortKey",1)[0]
+movie_calendar=p.split("  personalMovieCalendarView() {",1)[1].split("  calendarView() {",1)[0]
+assert "posterImage(row.media,80,120)" in show_calendar
+assert "posterImage(row.movie.media,80,120)" in movie_calendar
+for key in ("calendarPremieres","calendarProtect","this.loadCalendar()","this.calendarEpisodeTitle(row)","this.openDetail(row.media","LazyForEach(this.calendarRows","viewportChanged","this.calendarCurrent()"):
+    assert key in show_calendar
+for key in ("this.lookupMovieDate(row.movie)","this.openDetail(row.movie.media)","LazyForEach(this.movieCalendarRows","viewportChanged","this.movieCalendarCurrent()"):
+    assert key in movie_calendar
+episode=(root/"DetailEpisodeList.ets").read_text()
+for key in ("LazyForEach(this.source","row.eligible!==false","this.onToggle(row.id,!row.watched)","this.onMarkSeason(this.confirmWatched)","this.onQuickProgress(row.id)","this.onComments(row.id,row.number)","this.onRate(row.id","collectionSpoilerText","strokeWidth:4"):
+    assert key in episode
+assert "CompactSectionTitle" in p and "this.applyLocalBackup()" in p
+print("Calendar row dimensions, episode action guards, compact settings and virtual sources passed")

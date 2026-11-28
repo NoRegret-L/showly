@@ -1,3 +1,4 @@
+import { QuietAction, FilterChip } from './ShowlyVisual';
 import { Media } from '../model/Media';
 import { SeasonInfo, SeasonPresentationOwner } from '../model/SeasonPresentation';
 import { PartArtwork } from './PartArtwork';
@@ -35,13 +36,13 @@ export struct DetailSeasons{
   build(){
     Column({space:8}){
       Row(){
-        Text('分季分集').fontSize(19).fontWeight(FontWeight.Medium)
+        Text('分季分集').fontSize(18).fontWeight(FontWeight.Medium)
         Blank()
-        Button(this.busy?'更新中':'刷新').height(32).fontSize(12).enabled(this.refreshable&&!this.busy).onClick(()=>{this.onRefresh();})
+        QuietAction({label:this.busy?'更新中':'刷新',available:this.refreshable&&!this.busy,onTap:()=>{this.onRefresh();}})
       }.width('100%')
       Row({space:8}){
-        Button(this.special?'特别篇：显示':'特别篇：隐藏').fontSize(12).height(32).onClick(()=>{this.onSpecial();})
-        Button('刷新评分及资料').fontSize(12).height(32).onClick(()=>{this.onMetadata();})
+        FilterChip({label:'特别篇',selected:this.special,onSelect:()=>{this.onSpecial();}})
+        QuietAction({label:'刷新评分及资料',onTap:()=>{this.onMetadata();}})
       }.width('100%')
       if(this.publicStatus){Text(this.publicStatus).fontSize(12).width('100%')}
       if(this.ratingStatus){Text(this.ratingStatus).fontSize(12).width('100%')}
@@ -49,7 +50,7 @@ export struct DetailSeasons{
       if(this.verify){Text('恢复的资料需刷新后才能编辑。').fontSize(12).width('100%')}
       if(this.ready&&this.rows.length){
         Text('已播普通集 '+this.completed+' / '+this.count).fontSize(14).width('100%')
-        if(this.count>0){Progress({value:this.completed,total:this.count,type:ProgressType.Linear}).width('100%').color($r('app.color.showly_accent'))}
+        if(this.count>0){Progress({value:this.completed,total:this.count,type:ProgressType.Linear}).width('100%').color($r('app.color.showly_accent')).style({strokeWidth:4})}
         if(this.next){Text('下一集：'+this.next).fontSize(12).width('100%')}
         ForEach(this.rows,(row:DetailSeasonRow)=>{
           Row({space:10}){
@@ -63,7 +64,7 @@ export struct DetailSeasons{
               }
               if(this.presentation.seasonRating(row.number,this.ratingScope)!==undefined){Text('我的评分 '+this.presentation.seasonRating(row.number,this.ratingScope)).fontSize(12)}
               if(this.presentation.season(row.number)?.id){Button('评分').fontSize(11).height(28).onClick(()=>{const info=this.presentation.season(row.number);if(info){this.onRate(info.id,row.number===0?'特别篇':'第 '+row.number+' 季');}})}
-              if(row.count>0){Progress({value:row.completed,total:row.count,type:ProgressType.Linear}).width('100%').color($r('app.color.showly_accent'))}
+              if(row.count>0){Progress({value:row.completed,total:row.count,type:ProgressType.Linear}).width('100%').color($r('app.color.showly_accent')).style({strokeWidth:4})}
             }.layoutWeight(1)
             Text(row.count>0&&row.completed===row.count?'✓':'›').fontSize(20)
           }.width('100%').padding(8).onClick(()=>{this.onOpen(row.number);})

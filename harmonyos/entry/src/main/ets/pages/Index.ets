@@ -1,4 +1,4 @@
-import { CompactTab, QuietAction, FilterChip } from './ShowlyVisual';
+import { CompactTab, QuietAction, FilterChip, CompactSectionTitle } from './ShowlyVisual';
 import { filterDraftToggle, discoverGenreLabel, visualFilterAllowed, visualFilterMatches } from '../model/VisualFilters';
 import { TitleMembershipActions, MediaRecoveryNotice } from './TitleMembershipActions';
 import { readPreparedObservation } from '../data/BackgroundObservation';
@@ -2815,11 +2815,13 @@ struct Index {
   @Builder
   backupView() {
     Column({ space: 8 }) {
-      Text('本地备份与恢复').fontSize(19).fontWeight(FontWeight.Medium).width('100%')
+      CompactSectionTitle({label:'本地备份与恢复'})
       Text('导出收藏、待看和本机可见的分集进度及目录。文件不加密，请保存在可信位置；不含 OAuth、API 密钥、账户绑定、同步凭证或待上传队列。')
         .fontSize(12).width('100%')
-      Button('导出本地备份 JSON').enabled(this.backupAvailable()).onClick(() => { this.saveLocalBackup(); })
-      Button('选择备份并预览恢复').enabled(this.backupAvailable()).onClick(() => { this.reviewLocalBackup(); })
+      Row({space:8}){
+        QuietAction({label:'导出备份 JSON',available:this.backupAvailable(),onTap:()=>{this.saveLocalBackup();}})
+        QuietAction({label:'预览恢复',available:this.backupAvailable(),onTap:()=>{this.reviewLocalBackup();}})
+      }.width('100%')
       if (this.backupStatus) { Text(this.backupStatus).fontSize(13).width('100%') }
       if (this.backupReview) {
         Text(this.backupReview).fontSize(13).width('100%')
@@ -2837,7 +2839,7 @@ struct Index {
   @Builder
   updateView() {
     Column({ space: 8 }) {
-      Text('版本与更新').fontSize(19).fontWeight(FontWeight.Medium).width('100%')
+      CompactSectionTitle({label:'版本与更新'})
       Text('当前版本 ' + APP_VERSION + ' · 未签名个人预览版').fontSize(13)
         .fontColor($r('app.color.showly_secondary')).width('100%')
       Text('下载更新使用 tvv.tw GitHub 加速；请核对 SHA-256。').fontSize(12).width('100%')
@@ -4930,11 +4932,7 @@ struct Index {
 
   @Builder
   themeButton(label: string, mode: string) {
-    Button(label).layoutWeight(1).fontSize(13)
-      .enabled(!this.themeBusy)
-      .backgroundColor(this.themeMode === mode ? $r('app.color.showly_accent') : $r('app.color.showly_muted_surface'))
-      .fontColor(this.themeMode === mode ? $r('app.color.showly_on_accent') : $r('app.color.showly_text'))
-      .onClick(() => { this.changeTheme(mode); })
+    Column(){FilterChip({label:label,selected:this.themeMode===mode,available:!this.themeBusy,onSelect:()=>{this.changeTheme(mode);}})}.layoutWeight(1)
   }
 
   private invalidateNextShows(showId: string = ''): void {
@@ -5858,7 +5856,7 @@ struct Index {
         Column({ space: 10 }) {
           this.progressHeader()
           if (this.presentationStatus) { Text(this.presentationStatus).fontSize(12).width('100%') }
-          Text('电影上映日历').fontSize(16).fontWeight(FontWeight.Medium).width('100%')
+
 
       Text('个人已看及待看电影的上映日期，不代表当地影院排期。')
         .fontSize(12).width('100%')
@@ -5866,9 +5864,7 @@ struct Index {
         Text('登录 Trakt 后读取个人电影库。').fontSize(13).width('100%')
         Button('连接 Trakt').onClick(() => { this.navigate('account'); })
       } else {
-        Button(this.calendarBusy ? '读取中…' : '刷新个人电影日历')
-          .enabled(!this.calendarBusy && !this.authBusy && !this.syncBusy && !this.setupBusy)
-          .onClick(() => { this.loadCalendar(); })
+        Row(){Blank();QuietAction({label:this.calendarBusy?'读取中…':'刷新个人电影日历',available:!this.calendarBusy&&!this.authBusy&&!this.syncBusy&&!this.setupBusy,onTap:()=>{this.loadCalendar();}})}.width('100%')
         if (this.calendarStatus) { Text(this.calendarStatus).fontSize(13).width('100%') }
         if (this.movieCalendarCurrent()) {
           Row({ space: 4 }) {
@@ -5876,7 +5872,7 @@ struct Index {
             this.movieModeButton('已上映', 'past')
             this.movieModeButton('日期待确认', 'unknown')
           }.width('100%')
-          TextInput({ placeholder: '筛选电影片名或上映日期', text: this.movieCalendarQuery })
+          TextInput({ placeholder: '筛选电影片名或上映日期', text: this.movieCalendarQuery }).height(40)
             .onChange((value: string) => { this.movieCalendarQuery = value; this.calendarPage = 1; })
           if (!this.movieRows().length) {
             Text('此分类暂无电影，可切换已上映或日期待确认。').fontSize(13).width('100%')
@@ -5890,25 +5886,18 @@ struct Index {
             ListItem() {
             Column({ space: 6 }) {
               if (row.heading) { Text(row.group).fontSize(18).fontWeight(FontWeight.Bold).width('100%') }
-              Column({ space: 6 }) {
-                Text(row.movie.released || '上映日期待确认').fontSize(13)
-                  .fontColor($r('app.color.showly_secondary')).width('100%')
-                Row({ space: 8 }) {
-                  this.posterImage(row.movie.media, 54, 81)
-                  Text(this.displayTitle(row.movie.media)).fontSize(17).fontWeight(FontWeight.Medium).layoutWeight(1)
-                }.width('100%')
-                Text(row.movie.cloudWatched && row.movie.cloudWatchlist ?
-                  '已看 · 待看' : row.movie.cloudWatched ? '已看' : '待看')
-                  .fontSize(12).width('100%')
-                Row({ space: 8 }) {
-                  Button('查看详情').fontSize(12).layoutWeight(1).enabled(!this.detailUi.summaryBusy && !this.localBusy && !this.syncBusy)
-                    .onClick(() => { this.openDetail(row.movie.media); })
-                  if (!row.movie.released) {
-                    Button('补查日期').fontSize(12).layoutWeight(1).enabled(!this.calendarBusy && !this.syncBusy)
-                      .onClick(() => { this.lookupMovieDate(row.movie); })
-                  }
-                }.width('100%')
-              }.padding(12).width('100%').borderRadius(10).backgroundColor($r('app.color.showly_surface'))
+              Row({space:12}){
+                this.posterImage(row.movie.media,80,120)
+                Column({space:4}){
+                  Text(this.displayTitle(row.movie.media)).fontSize(16).fontWeight(FontWeight.Medium).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%')
+                  Text(row.movie.released || '上映日期待确认').fontSize(13).fontColor($r('app.color.showly_secondary')).width('100%')
+                  Text(row.movie.cloudWatched && row.movie.cloudWatchlist ? '已看 · 待看' : row.movie.cloudWatched ? '已看' : '待看').fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')
+                  Row({space:4}){
+                    QuietAction({label:'查看详情',available:!this.detailUi.summaryBusy&&!this.localBusy&&!this.syncBusy,onTap:()=>{this.openDetail(row.movie.media);}})
+                    if(!row.movie.released){QuietAction({label:'补查日期',available:!this.calendarBusy&&!this.syncBusy,onTap:()=>{this.lookupMovieDate(row.movie);}})}
+                  }.width('100%')
+                }.layoutWeight(1)
+              }.width('100%').padding({top:4,bottom:4})
             }.width('100%')
               .onVisibleAreaChange([0], (visible: boolean, ratio: number) => { this.viewportChanged(row.movie.media,0,[],visible && ratio > 0,'progress','calendar'); })
             }
@@ -5926,28 +5915,19 @@ struct Index {
         Column({space:10}) {
           this.progressHeader()
           if (this.presentationStatus) { Text(this.presentationStatus).fontSize(12).width('100%') }
-          Text('剧集播出日历').fontSize(16).fontWeight(FontWeight.Medium).width('100%')
-          Row({space:8}) {
-            Button('未来播出').layoutWeight(1).fontSize(13)
-              .backgroundColor(this.showCalendarMode==='future' ? $r('app.color.showly_accent') : $r('app.color.showly_muted_surface'))
-              .fontColor(this.showCalendarMode==='future' ? $r('app.color.showly_on_accent') : $r('app.color.showly_text'))
-              .onClick(()=>{ this.changeShowCalendar('future'); })
-            Button('近期播出').layoutWeight(1).fontSize(13)
-              .backgroundColor(this.showCalendarMode==='recent' ? $r('app.color.showly_accent') : $r('app.color.showly_muted_surface'))
-              .fontColor(this.showCalendarMode==='recent' ? $r('app.color.showly_on_accent') : $r('app.color.showly_text'))
-              .onClick(()=>{ this.changeShowCalendar('recent'); })
+
+          Row({space:4}){
+            Column(){FilterChip({label:'未来播出',selected:this.showCalendarMode==='future',onSelect:()=>{this.changeShowCalendar('future');}})}.layoutWeight(1)
+            Column(){FilterChip({label:'近期播出',selected:this.showCalendarMode==='recent',onSelect:()=>{this.changeShowCalendar('recent');}})}.layoutWeight(1)
           }.width('100%')
-          Text(this.showCalendarMode==='recent' ? '最近3个自然月（不含今天）' : '从当地今天起的已知播出安排').fontSize(12).width('100%')
-          Row({space:8}) {
-            Button(this.calendarPremieres ? '仅首播：开' : '仅首播：关').layoutWeight(1).fontSize(12)
-              .onClick(()=>{ this.calendarPremieres=!this.calendarPremieres; this.calendarPage=1; })
-            Button(this.calendarProtect ? '剧透保护：开' : '剧透保护：关').layoutWeight(1).fontSize(12)
-              .onClick(()=>{ this.calendarProtect=!this.calendarProtect; })
+          Row({space:4}){
+            FilterChip({label:'仅首播',selected:this.calendarPremieres,onSelect:()=>{this.calendarPremieres=!this.calendarPremieres;this.calendarPage=1;}})
+            FilterChip({label:'剧透保护',selected:this.calendarProtect,onSelect:()=>{this.calendarProtect=!this.calendarProtect;}})
+            Blank()
           }.width('100%')
-          TextInput({placeholder:'搜索剧集、分集或日期',text:this.calendarQuery})
+          TextInput({placeholder:'搜索剧集、分集或日期',text:this.calendarQuery}).height(40)
             .onChange((value: string)=>{ this.calendarQuery=value; this.calendarPage=1; })
-          Button(this.calendarBusy ? '补齐目录中…' : '刷新个人资料').enabled(!this.calendarBusy && !this.authBusy && !this.syncBusy && !this.setupBusy)
-            .onClick(()=>{ this.loadCalendar(); })
+          Row(){Text(this.showCalendarMode==='recent'?'最近3个自然月（不含今天）':'从当地今天起').fontSize(12).fontColor($r('app.color.showly_secondary')).layoutWeight(1);QuietAction({label:this.calendarBusy?'补齐目录中…':'刷新个人资料',available:!this.calendarBusy&&!this.authBusy&&!this.syncBusy&&!this.setupBusy,onTap:()=>{this.loadCalendar();}})}.width('100%')
           if (this.calendarStatus) { Text(this.calendarStatus).fontSize(12).width('100%') }
           if (!this.calendarCurrent()) {
             Text('等待当前账户或本机个人库核对；不显示其他账户日历。').fontSize(12).width('100%')
@@ -5966,19 +5946,21 @@ struct Index {
           ListItem() {
             Column({space:6}) {
               if (row.header) { Text(row.header).fontSize(18).fontWeight(FontWeight.Medium).width('100%') }
-              Text(row.day+' · '+row.time).fontSize(13).fontColor($r('app.color.showly_secondary')).width('100%')
-              Row({space:8}) {
-                this.posterImage(row.media,54,81)
-                Column({space:4}) {
-                  Text(this.displayTitle(row.media)).fontSize(17).fontWeight(FontWeight.Medium).width('100%')
-                  Text('S'+row.season+'E'+row.number+(this.calendarEpisodeTitle(row) ? ' · '+this.calendarEpisodeTitle(row) : '')).fontSize(14).width('100%')
-                  Text(row.synthetic ? '仅展示首播日期' : row.state==='watched' ? '已看' : row.state==='unknown' ? '观看状态未知' : '未看').fontSize(12).width('100%')
-                  if (row.queued) { Text('待看列表').fontSize(12).width('100%') }
+              Row({space:12}){
+                this.posterImage(row.media,80,120)
+                Column({space:4}){
+                  Text(this.displayTitle(row.media)).fontSize(16).fontWeight(FontWeight.Medium).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%')
+                  Text('S'+row.season+'E'+row.number+(this.calendarEpisodeTitle(row)?' · '+this.calendarEpisodeTitle(row):'')).fontSize(14).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%')
+                  Text(row.day+' · '+row.time).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')
+                  Row({space:4}){
+                    Text(row.synthetic?'仅展示首播日期':row.state==='watched'?'已看':row.state==='unknown'?'观看状态未知':'未看').fontSize(12).fontColor($r('app.color.showly_secondary'))
+                    if(row.queued){Text('待看').fontSize(12).fontColor($r('app.color.showly_secondary'))}
+                    Blank()
+                  }.width('100%')
+                  QuietAction({label:'查看详情',available:!this.detailUi.summaryBusy&&!this.localBusy&&!this.syncBusy,onTap:()=>{this.openDetail(row.media,false,row.synthetic?0:row.season);}})
                 }.layoutWeight(1)
               }.width('100%')
-              Button('查看详情').fontSize(12).enabled(!this.detailUi.summaryBusy && !this.localBusy && !this.syncBusy)
-                .onClick(()=>{ this.openDetail(row.media,false,row.synthetic ? 0 : row.season); })
-            }.padding(12).width('100%').borderRadius(10).backgroundColor($r('app.color.showly_surface'))
+            }.padding({top:4,bottom:4}).width('100%')
               .onVisibleAreaChange([0],(visible: boolean,ratio: number)=>{ this.viewportChanged(row.media,row.synthetic ? 0 : row.season,[],visible && ratio>0,'progress','calendar',row.key); })
           }
         },(row: CalendarEntry)=>this.calendarRows.keyFor(row.key))
@@ -6221,12 +6203,12 @@ struct Index {
         Column({space:8}){
           this.progressHeader()
           this.librarySyncNotice()
-          TextInput({placeholder:'搜索剧集、分集或日期',text:this.historyUi.query}).onChange((value:string)=>{this.historyUi={period:this.historyUi.period,query:value,loading:true,error:'',count:0};this.requestPresentation();})
+          TextInput({placeholder:'搜索剧集、分集或日期',text:this.historyUi.query}).height(40).onChange((value:string)=>{this.historyUi={period:this.historyUi.period,query:value,loading:true,error:'',count:0};this.requestPresentation();})
           Button('时间范围 · '+(HISTORY_PERIODS.find((p:HistoryPeriodOption)=>p.key===this.historyUi.period)?.label??'全部时间')).fontSize(12).height(32).backgroundColor($r('app.color.showly_muted_surface')).fontColor($r('app.color.showly_text')).onClick(()=>{
             try{const choices:SheetInfo[]=HISTORY_PERIODS.map((p:HistoryPeriodOption):SheetInfo=>({title:p.label,action:()=>{if(this.scrollSlot()==='history'){this.selectHistoryPeriod(p.key);}}}));this.getUIContext().showActionSheet({title:'观看历史时间范围',message:'选择时间范围',alignment:DialogAlignment.Bottom,autoCancel:true,sheets:choices});}
             catch(error){this.historyUi={period:this.historyUi.period,query:this.historyUi.query,loading:false,error:'无法打开时间筛选。',count:this.historyUi.count};}
           })
-          Text('仅显示已知最后观看时间的分集；未知记录不补造。').fontSize(12).width('100%')
+          if(!this.historyUi.count&&!this.historyUi.loading){Text('仅显示已知最后观看时间的分集；未知记录不补造。').fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')}
           if(this.historyUi.error){Text(this.historyUi.error).fontSize(13);Button('重试').onClick(()=>{this.historyOwner.clear();this.requestPresentation();})}
           else if(this.hasAccount()&&!this.displayCloud()&&!this.authBusy&&!this.cloudBusy&&!this.localBusy){Text('个人库暂不可用，请重试同步。').fontSize(13)}
           else if(this.historyUi.loading||this.localBusy||this.cloudBusy){LoadingProgress().width(24).height(24)}
@@ -6244,10 +6226,10 @@ struct Index {
   @Builder
   historyEpisodeCard(row:HistoryEpisode){
     Row({space:10}){
-      this.posterImage(row.media,64,96)
+      this.posterImage(row.media,80,120)
       Column({space:5}){
-        Text(this.displayTitle(row.media)).fontSize(16).fontWeight(FontWeight.Medium).width('100%')
-        Text('S'+row.season+'E'+row.number+' · '+this.displayEpisode(row.media,row.season,row.id,row.title)).fontSize(13).width('100%')
+        Text(this.displayTitle(row.media)).fontSize(16).fontWeight(FontWeight.Medium).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%')
+        Text('S'+row.season+'E'+row.number+' · '+this.displayEpisode(row.media,row.season,row.id,row.title)).fontSize(13).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%')
         Text(new Date(row.at).toLocaleString()).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')
       }.layoutWeight(1)
     }.width('100%').padding(8).onClick(()=>{this.openDetail(row.media,false,row.season);})
@@ -7664,14 +7646,14 @@ struct Index {
             this.syncSettingsView()
           } else {
             Text('账户与设置').fontSize(23).fontWeight(FontWeight.Bold)
-            Text('影视资料语言').fontSize(19).fontWeight(FontWeight.Medium).width('100%')
+            CompactSectionTitle({label:'影视资料语言'})
             Row({ space: 6 }) {
               Button(this.presentationLanguage === 'zh' ? '简体中文 ✓' : '简体中文').layoutWeight(1).enabled(!this.languageBusy)
                 .onClick(() => { this.changePresentationLanguage('zh'); })
               Button(this.presentationLanguage === 'original' ? '原文 ✓' : '原文').layoutWeight(1).enabled(!this.languageBusy)
                 .onClick(() => { this.changePresentationLanguage('original'); })
             }.width('100%')
-            Text('外观').fontSize(19).fontWeight(FontWeight.Medium).width('100%')
+            CompactSectionTitle({label:'外观'})
             Row({ space: 8 }) {
               this.themeButton('跟随系统', 'system')
               this.themeButton('浅色', 'light')
@@ -7683,7 +7665,7 @@ struct Index {
             this.updateView()
             Text('非官方应用，使用 Trakt，但未获 Trakt 认可或认证。')
               .fontSize(12).fontColor($r('app.color.showly_secondary'))
-        Text('Trakt 账户').fontSize(20).fontWeight(FontWeight.Medium)
+        CompactSectionTitle({label:'Trakt 账户'})
         if (!this.clientId || this.configuring) {
           Column({ space: 10 }) {
             Text('首次配置 · 个人自用').fontSize(18).fontWeight(FontWeight.Medium)

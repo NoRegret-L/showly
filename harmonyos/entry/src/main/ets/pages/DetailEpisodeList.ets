@@ -1,3 +1,4 @@
+import { QuietAction } from './ShowlyVisual';
 import { Media } from '../model/Media';
 import { PartArtwork } from './PartArtwork';
 import { collectionSpoilerText } from '../model/CollectionViewOwner';
@@ -35,9 +36,9 @@ export struct DetailEpisodeList {
     List({ space: 8 }) {
       ListItem() {
         Column({ space: 8 }) {
-          Button('返回详情').onClick(()=>{ this.onBack(); })
-          Text(this.title+(this.season===0?' · 特别篇':' · 第 '+this.season+' 季')).fontSize(22).fontWeight(FontWeight.Bold).width('100%')
-          Text('已看 '+this.completed+' / '+this.eligibleCount+' 已播集 · 目录 '+this.count+' 集').fontSize(14).width('100%')
+          Row({space:8}){QuietAction({label:'返回详情',onTap:()=>{this.onBack();}});Text(this.title+(this.season===0?' · 特别篇':' · 第 '+this.season+' 季')).fontSize(18).fontWeight(FontWeight.Medium).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).layoutWeight(1)}.width('100%')
+          Text('已看 '+this.completed+' / '+this.eligibleCount+' 已播集 · 目录 '+this.count+' 集').fontSize(13).fontColor($r('app.color.showly_secondary')).width('100%')
+          if(this.eligibleCount>0){Progress({value:this.completed,total:this.eligibleCount,type:ProgressType.Linear}).width('100%').color($r('app.color.showly_accent')).style({strokeWidth:4})}
           if (this.status) { Text(this.status).fontSize(12).width('100%') }
           Row({ space: 8 }) {
             Button('整季已看').layoutWeight(1).enabled(this.editable && !this.busy && this.completed<this.eligibleCount)
@@ -66,15 +67,17 @@ export struct DetailEpisodeList {
               if(row.runtime!==undefined){Text(row.runtime+' 分钟').fontSize(11)}
               if(row.rating!==undefined){Text('★ '+collectionSpoilerText(row.rating.toFixed(1),this.hideRating,this.revealed===row.id,true)).fontSize(12)}
               if(row.myRating!==undefined){Text('我的评分 '+row.myRating).fontSize(12)}
-              Button('评论').fontSize(11).height(28).onClick(()=>{this.onComments(row.id,row.number);})
-              Button('评分').fontSize(11).height(28).onClick(()=>{this.onRate(row.id,'第 '+this.season+' 季 · 第 '+row.number+' 集');})
+              Row({space:4}){
+                QuietAction({label:'评论',onTap:()=>{this.onComments(row.id,row.number);}})
+                QuietAction({label:'评分',onTap:()=>{this.onRate(row.id,'第 '+this.season+' 季 · 第 '+row.number+' 集');}})
+              }.width('100%')
               if(row.eligible===false){Text('待播、特别篇或未验证 · 只读').fontSize(11).width('100%')}
-              Button(this.selected===row.id?'收起详情':'分集详情').fontSize(11).height(28).onClick(()=>{this.selected=this.selected===row.id?0:row.id;})
+              QuietAction({label:this.selected===row.id?'收起详情':'分集详情',onTap:()=>{this.selected=this.selected===row.id?0:row.id;}})
               if(this.selected===row.id&&row.overview){Text(collectionSpoilerText(row.overview,this.hideTitle&&!row.watched,this.revealed===row.id)).fontSize(12)}
               if(this.tapReveal&&(this.hideRating||this.hideTitle)){Button('点击揭示').fontSize(11).height(28).onClick(()=>{this.revealed=this.revealed===row.id?0:row.id;})}
               if(row.eligible!==false){Button('补齐至本集').fontSize(11).height(28).enabled(this.editable&&!this.busy).onClick(()=>{this.onQuickProgress(row.id);})}
             }.layoutWeight(1)
-            Button(row.watched?'✓ 撤销':'○ 已看').fontSize(12).height(34).enabled(this.editable && !this.busy && row.eligible!==false)
+            Button(row.watched?'✓ 撤销':'○ 已看').fontSize(12).height(40).backgroundColor(Color.Transparent).fontColor($r('app.color.showly_accent')).border({width:1,color:$r('app.color.showly_accent')}).enabled(this.editable && !this.busy && row.eligible!==false)
               .onClick(()=>{ this.onToggle(row.id,!row.watched); })
           }.width('100%').padding(8)
         }

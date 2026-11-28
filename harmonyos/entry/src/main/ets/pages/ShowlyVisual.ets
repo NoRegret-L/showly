@@ -39,3 +39,14 @@ export struct FilterChip {
       .enabled(this.available).accessibilityText(this.label).onClick(()=>{this.onSelect();})
   }
 }
+
+@Component
+export struct CompactSectionTitle{
+  @Prop label:string='';
+  build(){
+    Column({space:8}){
+      Divider().color($r('app.color.showly_line'))
+      Text(this.label).fontSize(18).fontWeight(FontWeight.Medium).width('100%')
+    }.width('100%').padding({top:4})
+  }
+}
