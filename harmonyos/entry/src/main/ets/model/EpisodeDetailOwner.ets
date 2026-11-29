@@ -15,7 +15,7 @@ export class EpisodeDetailOwner {
   }
   clear():EpisodeSelectionSnapshot{return this.activate('');}
 }
-export interface SpecialWatch { id:number; watchedAt:number; plays:number; }
+export interface SpecialWatch { id:number; watchedAt:number; plays?:number; local?:boolean; }
 // Positive remote observation only; never grants mutation authority.
 export function specialWatches(showId:string,episodes:EpisodeInfo[],remote?:RemoteShowObservation):Map<number,SpecialWatch>{
   const result=new Map<number,SpecialWatch>();

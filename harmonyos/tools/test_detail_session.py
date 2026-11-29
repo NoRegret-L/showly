@@ -188,9 +188,10 @@ season_coordinator=(root/"data/SeasonExtrasCoordinator.ets").read_text()
 assert "seasonDetailOwner.reconcile(" in page and "this.seasonExtras.load(" in page
 assert "readPartRatings(session,'seasons'" in season_coordinator and "readPartRatings(session,'episodes'" in season_coordinator
 assert "generation===this.generation&&allowed()&&!consumer.cancelled()" in season_coordinator and "rating===ratingScope()&&snapshot===source()" in season_coordinator
-assert "this.localSeason!==0" in page and "eligible:false" in page
+assert "this.localSeason!==0" in page and "eligible:this.specialEntryEligible(e.firstAired)" in page
 assert "seasons-trakt" in repo
 
 assert 'this.localSeason===0) { return; }' in page and 'this.localSeason!==0 && this.effectiveEditable' in page
+assert 'this.markSpecialPage(item,id,watched)' in page and 'this.specialOwner.patch(scope,row)' in page
 assert 'specialWatches(item.id' in page and 'this.detailWatchScope===this.watchTimeScope(item)' in page
 assert 'this.detailOwner.select(this.scope' in component and '最近观看时间未知' in component

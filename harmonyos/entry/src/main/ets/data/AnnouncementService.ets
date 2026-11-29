@@ -13,15 +13,23 @@ export class AnnouncementService{
  private revision:number=0;
  private running:boolean=false;
  private pending:boolean=false;
+ private deferred:boolean=false;
+ // Drop UI/private snapshot immediately; leave the native registry untouched
+ // until identity and source completeness are positively established.
+ defer():void{
+  if(this.deferred){return;}this.deferred=true;this.revision++;this.pending=false;
+  this.ui=initialAnnouncementUi();this.publish('账户或资料暂未核实，保留已安排系统提醒。',false,0);
+ }
+ cancel(plan:AnnouncementSnapshot,options:AnnouncementOptions):void{this.apply(plan,options);this.retry();}
  snapshot():AnnouncementUi{return this.ui;}
  subscribe(listener:(ui:AnnouncementUi)=>void):void{this.listeners.push(listener);listener(this.ui);}
  unsubscribe(listener:(ui:AnnouncementUi)=>void):void{this.listeners=this.listeners.filter((l:(ui:AnnouncementUi)=>void)=>l!==listener);}
  private publish(status:string,busy:boolean,scheduled:number):void{this.ui={plan:this.ui.plan,options:this.ui.options,status:status,busy:busy,scheduled:scheduled};for(const l of this.listeners){l(this.ui);}}
  apply(plan:AnnouncementSnapshot,options:AnnouncementOptions):void{
-  const same=this.ui.plan===plan&&JSON.stringify(this.ui.options)===JSON.stringify(options);
-  if(same){return;}this.ui={plan:plan,options:options,status:'等待核对系统提醒',busy:true,scheduled:0};this.revision++;this.pending=true;this.publish(this.ui.status,true,0);this.drain();
+  const same=!this.deferred&&this.ui.plan===plan&&JSON.stringify(this.ui.options)===JSON.stringify(options);
+  if(same){return;}this.deferred=false;this.ui={plan:plan,options:options,status:'等待核对系统提醒',busy:true,scheduled:0};this.revision++;this.pending=true;this.publish(this.ui.status,true,0);this.drain();
  }
- retry():void{this.revision++;this.pending=true;this.drain();}
+ retry():void{if(this.deferred){return;}this.revision++;this.pending=true;this.drain();}
  async authorize(context:common.UIAbilityContext):Promise<boolean>{
   try{if(!await notificationManager.isNotificationEnabled()){await notificationManager.requestEnableNotification(context);}return await notificationManager.isNotificationEnabled();}catch(error){return false;}
  }

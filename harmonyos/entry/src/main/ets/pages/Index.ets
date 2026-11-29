@@ -50,7 +50,9 @@ import { ArtworkImage } from './ArtworkImage';
 import { MediaInputVersion } from '../model/MediaInputVersion';
 import { DetailSession, SeasonSummary, summarizeSeasons } from '../model/DetailSession';
 import { DetailEpisodeList } from './DetailEpisodeList';
-import { AnnouncementOwner, AnnouncementInput, AnnouncementOptions, defaultAnnouncements } from '../model/AnnouncementOwner';
+import { SpecialWatchOwner, SpecialDecision, specialDecision } from '../model/SpecialWatchOwner';
+import { SpecialWatchStore } from '../data/SpecialWatchStore';
+import { AnnouncementOwner, AnnouncementInput, AnnouncementOptions, defaultAnnouncements, announcementDisposition } from '../model/AnnouncementOwner';
 import { AnnouncementService } from '../data/AnnouncementService';
 import { AnnouncementSettings } from './AnnouncementSettings';
 import { EpisodeRowsOwner, EpisodeDisplayRow } from '../model/EpisodeRowsOwner';
@@ -300,11 +302,12 @@ struct Index {
     return this.ready&&this.episodeReady&&scope&&(!this.hasAccount()||!!this.activeCloud()&&this.cloudFresh)&&this.progressFlagScope===scope&&this.collectionScope===scope?scope:'';
   }
   private suspendAnnouncements():void{
-    this.announcementService.apply(this.announcements.update('',defaultAnnouncements(),[],Date.now()),defaultAnnouncements());
+    this.announcementService.cancel(this.announcements.update('',defaultAnnouncements(),[],Date.now()),defaultAnnouncements());
   }
+  private deferAnnouncements():void{this.announcementService.defer();}
   private refreshAnnouncements():void{
     const scope=this.announcementScope(),settings=this.settings;
-    if(!scope||!settings){this.suspendAnnouncements();return;}
+    if(announcementDisposition(!!settings,scope,false)==='defer'||!settings){this.deferAnnouncements();return;}
     const options=settings.loadAnnouncements(scope),now=Date.now();
     if(!options.episodes&&!options.movies){this.announcementService.apply(this.announcements.update(scope,options,[],now),options);return;}
     const sources=new Map<string,CalendarSource>();
@@ -328,10 +331,54 @@ struct Index {
     try{await settings.saveAnnouncements(scope,options);if(scope===this.announcementScope()){this.refreshAnnouncements();}}catch(error){this.setupStatus='提醒设置保存失败。';}
   }
   private async retryAnnouncements():Promise<void>{
-    const scope=this.announcementScope();if(!scope){this.suspendAnnouncements();return;}
+    const scope=this.announcementScope();if(!scope){this.deferAnnouncements();return;}
     const options=this.settings?.loadAnnouncements(scope)??defaultAnnouncements();
     if(options.episodes||options.movies){await this.announcementService.authorize(this.context());}
     if(scope===this.announcementScope()){this.refreshAnnouncements();this.announcementService.retry();}
+  }
+  private specialOwner:SpecialWatchOwner=new SpecialWatchOwner();
+  private specialStore?:SpecialWatchStore;
+  private specialLoadedScope:string='';
+  private specialReadTicket:number=0;
+  private async ensureSpecials(scope:string):Promise<boolean>{
+    if(!scope||scope!==this.currentProgressScope()){return false;}
+    if(this.specialLoadedScope===scope&&this.specialOwner.snapshot().scope===scope){return true;}
+    const ticket=++this.specialReadTicket;this.specialOwner.activate(scope);this.specialLoadedScope='';
+    try{
+      const store=this.specialStore??await SpecialWatchStore.open(this.context());
+      const rows=await store.read(scope);
+      if(ticket!==this.specialReadTicket||scope!==this.currentProgressScope()){return false;}
+      this.specialStore=store;this.specialOwner.replace(scope,rows);this.specialLoadedScope=scope;return true;
+    }catch(error){return false;}
+  }
+  private clearSpecialScope():void{this.specialReadTicket++;this.specialLoadedScope='';this.specialOwner.activate('');}
+  private specialEditable():boolean{
+    const scope=this.currentProgressScope();
+    return !!scope&&this.specialLoadedScope===scope&&!!this.specialStore&&this.pageVisible&&this.canEditLibrary()&&!this.localBusy&&!this.cloudBusy&&!this.syncBusy&&!this.setupBusy&&!this.backupBusy&&!this.authBusy&&!this.saving;
+  }
+  private specialEntryEligible(firstAired:string):boolean{const at=Date.parse(firstAired);return Number.isFinite(at)&&at<=Date.now();}
+  private markSpecialPage(item:Media,id:number,watched:boolean):void{
+    if(!this.specialEditable()||!this.episodePage||this.localSeason!==0||this.selectedMedia?.id!==item.id||this.isHidden(item)){return;}
+    const ep=this.seasonExtras.presentation.episode(id);
+    if(!ep||ep.season!==0||!this.specialEntryEligible(ep.firstAired)){return;}
+    const scope=this.currentProgressScope(),revision=this.detailRevision,route=this.episodeRowsScope();
+    const commit=(at:number):void=>{if(scope===this.currentProgressScope()&&revision===this.detailRevision&&route===this.episodeRowsScope()){this.saveSpecialWatch(item,id,watched,at);}};
+    if(watched){this.chooseWatchTime(ep.firstAired,commit,this.specialHistory(item).has(id));}else{commit(Date.now());}
+  }
+  private async saveSpecialWatch(item:Media,id:number,watched:boolean,at:number):Promise<void>{
+    const scope=this.currentProgressScope(),store=this.specialStore,revision=this.detailRevision,route=this.episodeRowsScope(),ep=this.seasonExtras.presentation.episode(id);
+    if(!store||!ep||!this.specialEditable()||!this.episodePage||this.localSeason!==0||this.selectedMedia?.id!==item.id||this.isHidden(item)){return;}
+    const row=specialDecision(item,ep,watched,at,Date.now());if(!row){return;}
+    this.localBusy=true;
+    try{
+      await store.write(scope,row);
+      if(scope!==this.currentProgressScope()||revision!==this.detailRevision||route!==this.episodeRowsScope()){this.clearSpecialScope();return;}
+      this.specialOwner.patch(scope,row);
+      if(!this.episodeRowOwner.patchLocalWatch(route,id,watched,row.at)){this.updateEpisodePageRows();}
+      this.seasonDetail=this.seasonDetailOwner.touch();
+      this.localStatus='特别篇本机记录已保存；未写入 Trakt。';
+    }catch(error){if(scope===this.currentProgressScope()){this.localStatus='特别篇记录保存失败，请重试。';}}
+    finally{this.localBusy=false;this.requestPresentation();}
   }
   private episodeRowOwner=new EpisodeRowsOwner();
   private detailWatchTimes:Map<number,number>=new Map<number,number>();
@@ -339,7 +386,9 @@ struct Index {
   private watchTimeScope(item:Media):string{return JSON.stringify([this.seasonScope(item),this.partRatingScope()]);}
   private specialHistory(item:Media):Map<number,SpecialWatch>{
     const cloud=this.displayCloud();
-    return specialWatches(item.id,this.seasonExtras.presentation.season(0)?.episodes??[],cloud?.shows.find((show:RemoteShowObservation)=>show.id===item.id));
+    const episodes=this.seasonExtras.presentation.season(0)?.episodes??[];
+    const remote=specialWatches(item.id,episodes,cloud?.shows.find((show:RemoteShowObservation)=>show.id===item.id));
+    return this.specialOwner.view(this.currentProgressScope(),item.id,episodes,remote);
   }
   private seasonDetailOwner:SeasonDetailOwner=new SeasonDetailOwner();
   @State seasonDetail:SeasonDetailSnapshot=emptySeasonDetail();
@@ -435,6 +484,8 @@ struct Index {
       ()=>this.cloudFresh&&!!this.currentProgressScope(),()=>this.pageVisible&&this.selectedMedia?.id===item.id&&revision===this.detailRevision&&scope===this.seasonScope(item)&&client===this.clientId,
       ()=>{this.publishSeasonPresentation();});
     await this.reloadPartRatingRows(item);
+    const account=this.currentProgressScope();
+    if(await this.ensureSpecials(account)&&revision===this.detailRevision&&scope===this.seasonScope(item)&&this.selectedMedia?.id===item.id){this.publishSeasonPresentation();}
   }
   private presentationReaders: Map<string, ReadCancel>=new Map<string, ReadCancel>();
   private presentationReaderTasks: Map<string, PresentationTask>=new Map<string, PresentationTask>();
@@ -566,8 +617,7 @@ struct Index {
   @State @Watch('onMovieCalendarViewChanged') movieCalendarMode: string = 'future';
   @State @Watch('onMovieCalendarViewChanged') movieCalendarQuery: string = '';
   private calendarRevision: number = 0;
-  @State confirmSeason: number = -1;
-  @State confirmWatched: boolean = true;
+
   @State backupBusy: boolean = false;
   @State backupStatus: string = '';
   @State backupReview: string = '';
@@ -969,7 +1019,7 @@ struct Index {
   // A busy auth/DB/sync operation no longer drops the network-resume event.
   // Coalesce to a single pending event, not a periodic retry loop.
   private onObservationAuthChanged(): void {
-    this.suspendAnnouncements();
+    this.clearSpecialScope();this.deferAnnouncements();
     if(this.detailListsOpen&&!this.detailListsCurrent()){this.closeDetailLists();}
     if(this.visualFilterKind&&!this.visualFilterCurrent()){this.closeVisualFilters();}
     if (this.manualRunning && !this.signedIn) { this.manualSignal.cancel(); }
@@ -1612,7 +1662,7 @@ struct Index {
     const dateScope = this.currentProgressScope();
     const previous = this.personalLibrary().find((row: PersonalLibraryRow) => row.media.id === item.id);
     this.localBusy = true;
-    this.confirmSeason = -1;
+
     const auto = this.autoActive() ? this.autoConsent : undefined;
     let saved = false;
     try {
@@ -1707,12 +1757,12 @@ struct Index {
     const item=this.selectedMedia;
     const special=this.localSeason===0?this.specialHistory(item):new Map<number,SpecialWatch>();
     const times=this.detailWatchScope===this.watchTimeScope(item)?this.detailWatchTimes:new Map<number,number>();
-    const entries:DetailEpisodeEntry[]=this.localSeason===0?(this.seasonExtras.presentation.season(0)?.episodes??[]).map((e):DetailEpisodeEntry=>({id:e.id,season:0,number:e.number,title:e.title,watched:special.has(e.id),eligible:false,firstAired:e.firstAired})):this.seasonDetailOwner.season(this.localSeason);
+    const entries:DetailEpisodeEntry[]=this.localSeason===0?(this.seasonExtras.presentation.season(0)?.episodes??[]).map((e):DetailEpisodeEntry=>({id:e.id,season:0,number:e.number,title:e.title,watched:special.has(e.id),eligible:this.specialEntryEligible(e.firstAired),firstAired:e.firstAired})):this.seasonDetailOwner.season(this.localSeason);
     const rows=entries.map((entry:DetailEpisodeEntry):EpisodeDisplayRow=>{
       const meta=this.seasonExtras.presentation.episode(entry.id);
       const exact=meta&&meta.season===entry.season&&meta.number===entry.number?meta:undefined;
       return {id:entry.id,number:entry.number,watched:entry.watched,originalTitle:entry.title,eligible:entry.eligible,firstAired:entry.firstAired,
-        title:this.displayEpisode(item,entry.season,entry.id,entry.title),watchedAt:entry.watched?(entry.season===0?special.get(entry.id)?.watchedAt:times.get(entry.id)):undefined,plays:entry.season===0?special.get(entry.id)?.plays:undefined,rating:exact?.rating,myRating:this.seasonExtras.presentation.episodeRating(entry.id,this.partRatingScope()),runtime:exact?.runtime,overview:exact?.overview,images:exact?.images};
+        title:this.displayEpisode(item,entry.season,entry.id,entry.title),watchedAt:entry.watched?(entry.season===0?special.get(entry.id)?.watchedAt:times.get(entry.id)):undefined,plays:entry.season===0?special.get(entry.id)?.plays:undefined,localSpecial:entry.season===0?this.specialOwner.localDecision(this.currentProgressScope(),item.id,entry.id,entry.number):undefined,rating:exact?.rating,myRating:this.seasonExtras.presentation.episodeRating(entry.id,this.partRatingScope()),runtime:exact?.runtime,overview:exact?.overview,images:exact?.images};
     });
     this.episodeRowOwner.replace(this.episodeRowsScope(),rows);this.seasonDetail=this.seasonDetailOwner.count(this.episodeRowOwner.snapshot().count);
   }
@@ -1722,6 +1772,7 @@ struct Index {
     try { this.detailScrollOffset=this.detailScroller.currentOffset().yOffset; } catch (error) { this.detailScrollOffset=0; }
     this.localSeason=season;
     this.episodePage=true;
+    if(season===0){const scope=this.currentProgressScope(),revision=this.detailRevision;this.ensureSpecials(scope).then((ok:boolean)=>{if(ok&&scope===this.currentProgressScope()&&revision===this.detailRevision&&this.episodePage&&this.localSeason===0){this.publishSeasonPresentation();}});}
     this.updateEpisodePageRows();
     this.requestPresentation();
   }
@@ -1761,12 +1812,12 @@ struct Index {
   }
   @Builder
   episodeDetailPage(item: Media) {
-    DetailEpisodeList({source:this.episodeRowOwner.source,scope:this.episodeRowsScope(),count:this.seasonDetail.count,title:this.displayTitle(item),season:this.localSeason,item:item,cacheDir:this.context().cacheDir,hideRating:this.progressRatingHidden,hideTitle:this.progressEpisodeHidden,tapReveal:this.progressTapReveal,
+    DetailEpisodeList({source:this.episodeRowOwner.source,scope:this.episodeRowsScope(),count:this.seasonDetail.count,revision:this.seasonDetail.revision,title:this.displayTitle(item),season:this.localSeason,item:item,cacheDir:this.context().cacheDir,hideRating:this.progressRatingHidden,hideTitle:this.progressEpisodeHidden,tapReveal:this.progressTapReveal,
       eligibleCount:this.currentSeason()?.episodes.length??0,
       completed:this.currentSeason()?.completed??0,
-      editable:this.localSeason!==0 && this.effectiveEditable && !this.localCatalogNeedsVerification && !this.cloudBusy && !this.syncBusy,
+      editable:this.localSeason===0?this.specialEditable():(this.localSeason!==0 && this.effectiveEditable && !this.localCatalogNeedsVerification && !this.cloudBusy && !this.syncBusy),
       busy:this.localBusy,status:this.localStatus,onBack:()=>{this.closeSeasonPage();},
-      onToggle:(id: number,watched: boolean)=>{this.markSeasonPage(item,watched,id);},
+      onToggle:(id: number,watched: boolean)=>{if(this.localSeason===0){this.markSpecialPage(item,id,watched);}else{this.markSeasonPage(item,watched,id);}},
       onMarkSeason:(watched: boolean)=>{this.markSeasonPage(item,watched);},onQuickProgress:(id:number)=>{this.quickFillTo(item,id);},onRate:(id:number,label:string)=>{this.openRating('episode',id,label);},onComments:(id:number,episode:number)=>{this.openComments({kind:'episode',id:id,showId:Number(item.id.substring(5)),season:this.localSeason,episode:episode,label:'第 '+this.localSeason+' 季 · 第 '+episode+' 集'});}
     })
   }
@@ -2382,6 +2433,8 @@ struct Index {
       try{
         const ui=this.historyUi;
         this.historyOwner.update(account,account?this.nextShows:[]);
+        if(account){const loaded=await this.ensureSpecials(account);if(!current()){return;}if(!loaded){throw new Error('Special history unavailable');}}
+        this.historyOwner.setSpecials(account,this.specialOwner.history(account));
         const rows=this.historyOwner.rows(ui.period,ui.query,Date.now(),(r:HistoryEpisode)=>this.displayTitle(r.media),(r:HistoryEpisode)=>this.displayEpisode(r.media,r.season,r.id,r.title));
         const committed=await this.historyRows.submit(rows,rows.map((r:HistoryEntry)=>r.key),rows.map((r:HistoryEntry)=>this.historyRowKey(r)),differ,current);
         if(committed&&current()&&ui.period===this.historyUi.period&&ui.query===this.historyUi.query){this.historyUi={period:ui.period,query:ui.query,loading:false,error:'',count:rows.filter((r:HistoryEntry)=>!!r.episode).length};this.restoreScroll('history');}
@@ -3003,7 +3056,7 @@ struct Index {
         clearDetailMemory();
         this.closeDetail();
         this.results = [];
-        this.clearCloud();
+        this.clearCloud();this.suspendAnnouncements();
       }
       this.configuring = false;
       this.setupStatus = 'Client ID 已验证并保存到本机';
@@ -3036,7 +3089,7 @@ struct Index {
       this.resetDiscover();
       clearDetailMemory();
       this.closeDetail();
-      this.clearCloud();
+      this.clearCloud();this.suspendAnnouncements();
       this.draftId = '';
       this.results = [];
       this.configuring = true;
@@ -3272,7 +3325,7 @@ struct Index {
     this.setupBusy = true;
     try {
       await this.revokeAuto();
-      if (traktAuth.disconnect()) { this.clearCloud(); }
+      if (traktAuth.disconnect()) { this.clearCloud(); this.suspendAnnouncements(); }
     } catch (error) {
       this.setupStatus = '无法安全关闭同步授权，未断开登录。';
     } finally { this.setupBusy = false; }
@@ -3804,7 +3857,7 @@ struct Index {
   }
 
   private clearCloud(): void {
-    this.suspendAnnouncements();
+    this.clearSpecialScope();this.deferAnnouncements();
     this.historyOwner.clear(); this.historyRows.replace([],[],[]);
     this.clearCollectionViews();
     this.movieTitleOrder.clear();this.movieAllTitleOrder.clear();this.showCollectionTitleOrder.clear();this.movieCollectionTitleOrder.clear();
@@ -3913,7 +3966,7 @@ struct Index {
       const account = await readSyncAccount(session);
       const current = (): boolean => this.clientId === clientId && traktAuth.isCurrent(clientId, session.generation);
       if (!current()) { throw new Error('Session changed'); }
-      if (this.cloudUuid !== account.uuid) { this.clearCloud(); }
+      if (this.cloudUuid !== account.uuid) { const previous=this.cloudUuid;this.clearCloud();if(previous){this.suspendAnnouncements();} }
       else if (this.cloud && this.cloud.generation!==session.generation) {
         const calendarWasCurrent=this.calendarCurrent();
         this.cloud=this.rebaseReadSnapshot(this.cloud,session.generation);
@@ -5323,14 +5376,14 @@ struct Index {
   }
 
   private watchScope():string{return JSON.stringify([this.currentProgressScope(),this.viewScope(),this.clientId,this.displayCloud()?.generation??-1,this.detailRevision]);}
-  private chooseWatchTime(release:string,commit:(at:number)=>void):void{
+  private chooseWatchTime(release:string,commit:(at:number)=>void,forceAsk:boolean=false):void{
     const scope=this.watchScope(),token=this.watchSelection.begin(scope);
     const apply=(at:number):void=>{
       if(!this.pageVisible||!this.watchSelection.consume(this.watchScope(),token)){return;}
       if(!validWatchTime(at,Date.now())){this.setProgressOptionStatus('观看时间无效或尚未到达。');return;}
       commit(at);
     };
-    if(this.progressWatchMode==='now'){apply(Date.now());return;}
+    if(this.progressWatchMode==='now'&&!forceAsk){apply(Date.now());return;}
     try{
       const released=releaseWatchTime(release,Date.now());
       const choices:SheetInfo[]=[
@@ -7237,7 +7290,7 @@ struct Index {
     this.schedulePage = 1;
     this.localSeason = -1;
     this.localStatus = '';
-    this.confirmSeason = -1;
+
     this.progress = undefined;
     this.progressBusy=false;
     this.progressStatus = '';

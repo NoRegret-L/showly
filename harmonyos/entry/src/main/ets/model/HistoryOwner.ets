@@ -27,7 +27,9 @@ interface IndexedShow {source:ProgressSource;key:string;episodes:HistoryEpisode[
 export class HistoryOwner {
   private scope:string='';private shows:Map<string,IndexedShow>=new Map<string,IndexedShow>();
   private recomputed:number=0;
-  clear():void{this.scope='';this.shows.clear();this.recomputed=0;}
+  private specialRows:HistoryEpisode[]=[];
+  setSpecials(scope:string,rows:HistoryEpisode[]):void{if(scope!==this.scope){return;}this.specialRows=rows.filter((r:HistoryEpisode)=>r.season===0&&r.at>0);}
+  clear():void{this.scope='';this.shows.clear();this.specialRows=[];this.recomputed=0;}
   computations():number{return this.recomputed;}
   update(scope:string,inputs:HistorySource[]):void{
     if(scope!==this.scope){this.clear();this.scope=scope;}
@@ -56,6 +58,7 @@ export class HistoryOwner {
         result.push(row);
       }
     }
+    for(const row of this.specialRows){if(row.at<range.start||row.at>range.end||row.at>now){continue;}if(query&&!matchesText(query,row.media.title,title(row))&&!matchesText(query,row.title,episode(row))&&!matchesText(query,historyDay(row.at),new Date(row.at).toLocaleString())){continue;}result.push(row);}
     result.sort((a:HistoryEpisode,b:HistoryEpisode)=>b.at-a.at||b.season-a.season||b.number-a.number||a.id-b.id);
     const entries:HistoryEntry[]=[];let day='';
     for(const row of result){const next=historyDay(row.at);if(next!==day){day=next;entries.push({key:'day:'+day,day:day});}entries.push({key:'episode:'+row.media.id+':'+row.id,day:day,episode:row});}

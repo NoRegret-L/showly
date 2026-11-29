@@ -1,7 +1,10 @@
 import { Media, validReleaseDate } from './Media';
 import { FullEpisodeCatalog, ScheduledEpisode } from './ShowCatalog';
 export const ANNOUNCEMENT_DELAYS:number[]=[-12,-6,-3,-1,0,1,3,6,12,24];
-const HOUR=3600000, DAY=86400000;
+const HOUR=3600000, DAY=86400000, DELIVERY_OFFSET=60000;
+// Preserve native reminders during uncertain identity/observation; explicit
+// logout or a confirmed different account remains a cancellation boundary.
+export function announcementDisposition(ready:boolean,scope:string,explicitCancel:boolean):string{return explicitCancel?'cancel':ready&&!!scope?'reconcile':'defer';}
 // Same Android policy: three calendar months, movie release within 30 days,
 // local noon, and original one-minute show delivery offset.
 export interface AnnouncementOptions { episodes:boolean; movies:boolean; delay:number; }
@@ -31,11 +34,11 @@ function candidate(i:AnnouncementInput,o:AnnouncementOptions,now:number,limit:nu
   none.until=Math.min(tomorrow, noon>now?noon:tomorrow,utc+DAY);
   const days=(day-utc)/DAY;
   if(days<0||days>=30||now>=noon){return none;}
-  const at=noon+days*DAY;if(at<=now){return none;}
+  const at=new Date(d.getFullYear(),d.getMonth(),d.getDate()+days,12,0,0,0).getTime();if(at<=now){return none;}
   none.row={key:i.media.id,media:i.media,title:i.title,content:'电影上映提醒',season:0,number:0,at:at};return none;
  }
  if(i.media.kind!=='show'||!o.episodes){return none;}
- const delay=o.delay*HOUR, from=delay<0?now:now-delay;
+ const delay=o.delay*HOUR, from=delay<0?now:now-delay-DELIVERY_OFFSET;
  if(i.tracked&&!i.held&&i.watchedIds!==undefined){
   const watched=new Set<number>(i.watchedIds);let best:ScheduledEpisode|undefined;
   for(const season of i.full?.seasons??[]){for(const ep of season.episodes){
@@ -44,11 +47,11 @@ function candidate(i:AnnouncementInput,o:AnnouncementOptions,now:number,limit:nu
    if(air>limit){none.nextAir=Math.min(none.nextAir,air);continue;}
    if(!best||ep.season<best.season||(ep.season===best.season&&ep.number<best.number)){best=ep;}
   }}
-  if(best){const air=Date.parse(best.firstAired);const trigger=air+delay;none.until=Math.min(delay<0?trigger:air+delay,air+(delay>0?delay:0));
-   if(trigger>=now){none.row=showRow(i,best.season,best.number,trigger+60000,o.delay);}
+  if(best){const air=Date.parse(best.firstAired);const trigger=air+delay+DELIVERY_OFFSET;none.until=trigger;
+   if(trigger>now){none.row=showRow(i,best.season,best.number,trigger,o.delay);}
   }
  }else if(i.queued&&!i.tracked){
-  const air=Date.parse(i.release);if(Number.isFinite(air)&&air>from&&air+delay>=now){none.row=showRow(i,1,1,air+delay+60000,o.delay);none.until=air+delay;}
+  const air=Date.parse(i.release);if(Number.isFinite(air)&&air>from&&air+delay+DELIVERY_OFFSET>now){none.row=showRow(i,1,1,air+delay+DELIVERY_OFFSET,o.delay);none.until=air+delay+DELIVERY_OFFSET;}
  }
  return none;
 }
