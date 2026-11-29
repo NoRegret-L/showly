@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory() as tmp:
     work=Path(tmp)
     for path in (root/"model").glob("*.ets"):
         shutil.copyfile(path,work/(path.stem+".ts"))
-    subprocess.run(["tsc","--strict","--target","ES2020","--module","commonjs","DetailSession.ts","EffectiveState.ts","DetailViewOwner.ts","DetailSections.ts","SeasonDetailOwner.ts","SeasonPresentation.ts"],cwd=work,check=True)
+    subprocess.run(["tsc","--strict","--target","ES2020","--module","commonjs","DetailSession.ts","EffectiveState.ts","DetailViewOwner.ts","DetailSections.ts","SeasonDetailOwner.ts","SeasonPresentation.ts","EpisodeDetailOwner.ts"],cwd=work,check=True)
     (work/"test.cjs").write_text("""
 const assert=require('node:assert/strict'),{DetailSession,summarizeSeasons}=require('./DetailSession'),{resolveEpisodes}=require('./EffectiveState');
 const {DetailViewOwner}=require('./DetailViewOwner');
@@ -45,6 +45,27 @@ assert.equal(rows.length,4);
 const sections=new SectionOwner();
 for(let i=0;i<100;i++){const a=sections.begin(),signal=sections.consumer();assert(sections.publish(a,credits,true,'',true));const snapshot=sections.snapshot();assert(!sections.publish(a,credits,true,'',true));assert.strictEqual(snapshot,sections.snapshot());const b=sections.begin();assert(signal.cancelled());assert(!sections.publish(a,[],false,'stale',true));assert(sections.publish(b,credits,false,'',true));}
 console.log('Detail sections: 100 cancellation cycles, credit grouping and roles, related sort, hidden exclusion and identity dedup passed');
+const {EpisodeDetailOwner,specialWatches,episodeAvailability}=require('./EpisodeDetailOwner');
+const selection=new EpisodeDetailOwner();
+for(const n of [393,10000]){
+ const specials=Array.from({length:n},(_,i)=>({id:i+1,season:0,number:i+1,title:'Special',firstAired:'',overview:'',images:[]}));
+ const remote={id:'show:1',positions:[{season:0,number:1,plays:2,lastWatchedAt:'2025-01-01T00:00:00Z'},{season:1,number:2,plays:1,lastWatchedAt:'2025-01-01T00:00:00Z'},{season:0,number:n,plays:1,lastWatchedAt:''}]};
+ for(let cycle=0;cycle<200;cycle++){
+  const scope='A:'+cycle; const s=selection.activate(scope);
+  assert.strictEqual(selection.select('old',1),s);
+  const selected=selection.select(scope,n); assert.equal(selected.id,n);
+  assert.strictEqual(selection.select(scope,n),selected);
+  const next=selection.activate('B:'+cycle); assert.equal(next.id,0);
+  assert.strictEqual(selection.select(scope,1),next);
+  const watched=specialWatches('show:1',specials,remote);
+  assert.equal(watched.size,2); assert.equal(watched.get(1).plays,2); assert.equal(watched.get(n).watchedAt,0);
+  assert(!watched.has(2)); assert.equal(specialWatches('show:2',specials,remote).size,0);
+ }
+}
+assert.equal(episodeAvailability('',false,Date.now()),'播出日期待确认');
+assert.equal(episodeAvailability('2099-01-01T00:00:00Z',false,Date.now()),'待播');
+assert.equal(episodeAvailability('',true,Date.now()),'已播');
+console.log('Episode detail: 200 cycles each 393/10k, selection snapshots, special observation isolation, repeated plays and unknown dates passed');
 const session=new DetailSession();
 const full={media:{id:'show:1',title:'Long show',year:2020,kind:'show',watched:false},status:'returning series',fetchedAt:Date.now(),seasons:Array.from({length:20},(_,s)=>({number:s+1,firstAired:'2020-01-01T00:00:00Z',episodes:Array.from({length:100},(_,e)=>({id:s*100+e+1,season:s+1,number:e+1,title:'Episode',firstAired:'2020-01-01T00:00:00Z'}))}))};
 const {SeasonDetailOwner}=require('./SeasonDetailOwner');
@@ -169,3 +190,7 @@ assert "readPartRatings(session,'seasons'" in season_coordinator and "readPartRa
 assert "generation===this.generation&&allowed()&&!consumer.cancelled()" in season_coordinator and "rating===ratingScope()&&snapshot===source()" in season_coordinator
 assert "this.localSeason!==0" in page and "eligible:false" in page
 assert "seasons-trakt" in repo
+
+assert 'this.localSeason===0) { return; }' in page and 'this.localSeason!==0 && this.effectiveEditable' in page
+assert 'specialWatches(item.id' in page and 'this.detailWatchScope===this.watchTimeScope(item)' in page
+assert 'this.detailOwner.select(this.scope' in component and '最近观看时间未知' in component

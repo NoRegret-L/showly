@@ -51,6 +51,8 @@ import { MediaInputVersion } from '../model/MediaInputVersion';
 import { DetailSession, SeasonSummary, summarizeSeasons } from '../model/DetailSession';
 import { DetailEpisodeList } from './DetailEpisodeList';
 import { EpisodeRowsOwner, EpisodeDisplayRow } from '../model/EpisodeRowsOwner';
+import { specialWatches, SpecialWatch } from '../model/EpisodeDetailOwner';
+import { RemoteShowObservation } from '../model/RemoteObservation';
 import { ListDiffInput } from '../model/ListDiff';
 import { FrameCallback, LengthMetrics } from '@kit.ArkUI';
 import { ScrollRows, GridScrollRows, ScrollAnchor, ScrollAnchors, captureAnchor, resolveAnchor } from '../model/ScrollAnchor';
@@ -289,10 +291,17 @@ struct Index {
   private relatedOffsets:number[]=[];
   @State episodePage: boolean=false;
   private episodeRowOwner=new EpisodeRowsOwner();
+  private detailWatchTimes:Map<number,number>=new Map<number,number>();
+  private detailWatchScope:string='';
+  private watchTimeScope(item:Media):string{return JSON.stringify([this.seasonScope(item),this.partRatingScope()]);}
+  private specialHistory(item:Media):Map<number,SpecialWatch>{
+    const cloud=this.displayCloud();
+    return specialWatches(item.id,this.seasonExtras.presentation.season(0)?.episodes??[],cloud?.shows.find((show:RemoteShowObservation)=>show.id===item.id));
+  }
   private seasonDetailOwner:SeasonDetailOwner=new SeasonDetailOwner();
   @State seasonDetail:SeasonDetailSnapshot=emptySeasonDetail();
   private seasonExtras:SeasonExtrasCoordinator=new SeasonExtrasCoordinator();
-  private clearSeasonDetail():void{this.seasonExtras.clear();this.seasonDetailOwner.clear();this.seasonDetail=this.seasonDetailOwner.snapshot();this.episodeRowOwner.clear();}
+  private clearSeasonDetail():void{this.detailWatchTimes.clear();this.detailWatchScope='';this.seasonExtras.clear();this.seasonDetailOwner.clear();this.seasonDetail=this.seasonDetailOwner.snapshot();this.episodeRowOwner.clear();}
   private seasonScope(item:Media):string{return JSON.stringify([this.currentSearchAccount(),item.id]);}
   @State ratingSheetOpen:boolean=false;
   @State ratingTarget:RatingTarget={kind:'show',id:0,label:''};
@@ -371,7 +380,7 @@ struct Index {
     const rows=this.seasonDetail.seasons;
     const special=this.seasonExtras.presentation.season(0);
     if(!this.settings?.loadSpecialSeasons()||!special){return rows;}
-    const extra:DetailSeasonRow={number:0,count:0,completed:0,total:special.episodes.length};return rows.concat([extra]);
+    const extra:DetailSeasonRow={number:0,count:0,completed:this.selectedMedia?this.specialHistory(this.selectedMedia).size:0,total:special.episodes.length};return rows.concat([extra]);
   }
   private async toggleSpecialSeasons():Promise<void>{
     if(!this.settings){return;}try{await this.settings.saveSpecialSeasons(!this.settings.loadSpecialSeasons());this.publishSeasonPresentation();}catch(error){this.localStatus='特别篇设置保存失败';}
@@ -1526,6 +1535,7 @@ struct Index {
     const verify=result.localAllowed ? await store.needsCatalogVerification(item.id) : false;
     if (!current()) { return; }
     this.fullSchedule=full;
+    this.detailWatchTimes=result.watchedAt??new Map<number,number>();this.detailWatchScope=this.watchTimeScope(item);
     this.localSeries=result.state;
     this.localCatalogNeedsVerification=verify;
     this.effectiveEditable = result.complete && result.localAllowed && this.canEditLibrary();
@@ -1650,14 +1660,16 @@ struct Index {
   private updateEpisodePageRows(): void {
     if (!this.episodePage || !this.selectedMedia) { this.episodeRowOwner.clear(); this.seasonDetail=this.seasonDetailOwner.count(0); return; }
     const item=this.selectedMedia;
-    const entries:DetailEpisodeEntry[]=this.localSeason===0?(this.seasonExtras.presentation.season(0)?.episodes??[]).map((e):DetailEpisodeEntry=>({id:e.id,season:0,number:e.number,title:e.title,watched:false,eligible:false,firstAired:e.firstAired})):this.seasonDetailOwner.season(this.localSeason);
+    const special=this.localSeason===0?this.specialHistory(item):new Map<number,SpecialWatch>();
+    const times=this.detailWatchScope===this.watchTimeScope(item)?this.detailWatchTimes:new Map<number,number>();
+    const entries:DetailEpisodeEntry[]=this.localSeason===0?(this.seasonExtras.presentation.season(0)?.episodes??[]).map((e):DetailEpisodeEntry=>({id:e.id,season:0,number:e.number,title:e.title,watched:special.has(e.id),eligible:false,firstAired:e.firstAired})):this.seasonDetailOwner.season(this.localSeason);
     const rows=entries.map((entry:DetailEpisodeEntry):EpisodeDisplayRow=>{
       const meta=this.seasonExtras.presentation.episode(entry.id);
       const exact=meta&&meta.season===entry.season&&meta.number===entry.number?meta:undefined;
       return {id:entry.id,number:entry.number,watched:entry.watched,originalTitle:entry.title,eligible:entry.eligible,firstAired:entry.firstAired,
-        title:this.displayEpisode(item,entry.season,entry.id,entry.title),rating:exact?.rating,myRating:this.seasonExtras.presentation.episodeRating(entry.id,this.partRatingScope()),runtime:exact?.runtime,overview:exact?.overview,images:exact?.images};
+        title:this.displayEpisode(item,entry.season,entry.id,entry.title),watchedAt:entry.watched?(entry.season===0?special.get(entry.id)?.watchedAt:times.get(entry.id)):undefined,plays:entry.season===0?special.get(entry.id)?.plays:undefined,rating:exact?.rating,myRating:this.seasonExtras.presentation.episodeRating(entry.id,this.partRatingScope()),runtime:exact?.runtime,overview:exact?.overview,images:exact?.images};
     });
-    this.episodeRowOwner.replace(this.episodeRowsScope(),rows);this.seasonDetail=this.seasonDetailOwner.count(rows.length);
+    this.episodeRowOwner.replace(this.episodeRowsScope(),rows);this.seasonDetail=this.seasonDetailOwner.count(this.episodeRowOwner.snapshot().count);
   }
   private episodeRowsScope(): string { return JSON.stringify([this.currentSearchAccount(),this.selectedMedia?.id??'',this.localSeason,this.presentationLanguage]); }
   private openSeasonPage(season: number): void {
@@ -1680,7 +1692,7 @@ struct Index {
     this.requestPresentation();
   }
   private markSeasonPage(item: Media,watched: boolean,id: number=0): void {
-    if (!this.episodePage || this.selectedMedia?.id!==item.id || !this.pageVisible) { return; }
+    if (!this.episodePage || this.selectedMedia?.id!==item.id || !this.pageVisible || this.localSeason===0) { return; }
     const ids=(this.currentSeason()?.episodes??[]).filter((entry: LocalEpisodeState)=>entry.watched!==watched && (!id || entry.episode.id===id))
       .map((entry: LocalEpisodeState)=>entry.episode.id);
     if(!watched){this.markLocal(item,ids,false);return;}
@@ -1704,7 +1716,7 @@ struct Index {
   }
   @Builder
   episodeDetailPage(item: Media) {
-    DetailEpisodeList({source:this.episodeRowOwner.source,count:this.seasonDetail.count,title:this.displayTitle(item),season:this.localSeason,item:item,cacheDir:this.context().cacheDir,hideRating:this.progressRatingHidden,hideTitle:this.progressEpisodeHidden,tapReveal:this.progressTapReveal,
+    DetailEpisodeList({source:this.episodeRowOwner.source,scope:this.episodeRowsScope(),count:this.seasonDetail.count,title:this.displayTitle(item),season:this.localSeason,item:item,cacheDir:this.context().cacheDir,hideRating:this.progressRatingHidden,hideTitle:this.progressEpisodeHidden,tapReveal:this.progressTapReveal,
       eligibleCount:this.currentSeason()?.episodes.length??0,
       completed:this.currentSeason()?.completed??0,
       editable:this.localSeason!==0 && this.effectiveEditable && !this.localCatalogNeedsVerification && !this.cloudBusy && !this.syncBusy,

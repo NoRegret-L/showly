@@ -14,7 +14,7 @@ import { RemoteLibraryObservation, RemoteShowObservation, RemotePlayPosition } f
 import { FullEpisodeCatalog, ScheduledEpisode, scheduleEpisodes } from '../model/ShowCatalog';
 import { CommonEntry } from '../model/ThreeWay';
 import { NextShow, projectShow } from './NextShows';
-import { TimedDecision } from '../model/ProgressRules';
+import { TimedDecision, progressSource } from '../model/ProgressRules';
 import { ReadCheckpoint, ReadDecision, EffectiveEpisodes, allowLocalScope, resolveEpisodes } from '../model/EffectiveState';
 import { EpisodeStore, EpisodeBackupState, JournalIntent, LocalSeriesState, eligibleCatalog, materializeEffective, fetchFullEpisodeCatalog } from './EpisodeStore';
 
@@ -378,6 +378,7 @@ export class LibraryProjectionSession {
 
 export interface DetailProjection {
   state?: LocalSeriesState;
+  watchedAt?:Map<number,number>;
   localAllowed: boolean;
   complete: boolean;
 }
@@ -410,6 +411,11 @@ export async function projectDetail(store: EpisodeStore, full: FullEpisodeCatalo
   const remote = cloud?.shows.find((show: RemoteShowObservation) => show.id === showId);
   if (!store.projectionReadable(revision)) { throw new Error('Detail inputs changed'); }
   const effective = resolveEpisodes(full, remote, !!cloud, localIds, decisions, checkpoints, common);
+  const watchedAt=new Map<number,number>();
+  if(displayOnly&&effective.complete){
+    const timed:TimedDecision[]=intents.filter((intent:JournalIntent)=>intent.showId===showId).map((intent:JournalIntent):TimedDecision=>({episodeId:intent.episodeId,seq:intent.seq,watched:intent.watched,changedAt:intent.changedAt}));
+    for(const row of progressSource(full,effective.ids,remote,timed,checkpoints,!!cloud).episodes){if(row.watched&&row.watchedAt>0){watchedAt.set(row.episode.id,row.watchedAt);}}
+  }
   return { state: effective.complete ? materializeEffective(eligibleCatalog(full, Date.now()), effective.ids) : undefined,
-    localAllowed: localAllowed, complete: effective.complete };
+    watchedAt:watchedAt,localAllowed: localAllowed, complete: effective.complete };
 }

@@ -57,7 +57,7 @@ export struct DetailSeasons{
             PartArtwork({item:this.item,urls:this.presentation.season(row.number)?.images??[],cacheDir:this.cacheDir,widthValue:48,ratio:2/3})
             Column({space:4}){
               Text(row.number===0?'特别篇':'第 '+row.number+' 季').fontSize(16).width('100%')
-              Text(row.number===0?'公开资料 · 只读':('已看 '+row.completed+' / '+row.count+' · 目录 '+row.total+' 集')).fontSize(12).width('100%')
+              Text(row.number===0?('已确认观看 '+row.completed+' 集 · 目录 '+row.total+' 集 · 只读'):('已看 '+row.completed+' / '+row.count+' · 目录 '+row.total+' 集')).fontSize(12).width('100%')
               if(this.presentation.season(row.number)?.rating!==undefined){
                 Text('★ '+collectionSpoilerText((this.presentation.season(row.number)?.rating??0).toFixed(1),this.hideRating,this.revealRevision>0&&this.revealed.has(row.number),true)).fontSize(12)
                   .onClick(()=>{if(this.tapReveal){this.revealed.add(row.number);this.revealRevision++;}})
