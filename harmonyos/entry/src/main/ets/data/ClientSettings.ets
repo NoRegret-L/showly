@@ -1,3 +1,4 @@
+import { AnnouncementOptions, defaultAnnouncements, validAnnouncements } from '../model/AnnouncementOwner';
 import { validTabletColumns } from '../model/GridLayout';
 import { WatchOptions,validWatchOptions } from '../model/AvailabilityRules';
 import { validCollectionRecentAmount, CollectionSpoilers, defaultCollectionSpoilers } from '../model/CollectionViewOwner';
@@ -16,6 +17,11 @@ export class ClientSettings {
   constructor(context: common.UIAbilityContext) {
     this.storage = preferences.getPreferencesSync(context, { name: 'showly_trakt_settings' });
   }
+  loadAnnouncements(scope:string):AnnouncementOptions{
+    if(!scope){return defaultAnnouncements();}
+    try{const raw=this.storage.getSync('announcements:'+scope,'');const value=JSON.parse(typeof raw==='string'?raw:'') as AnnouncementOptions;if(validAnnouncements(value)){return value;}}catch(error){}return defaultAnnouncements();
+  }
+  async saveAnnouncements(scope:string,options:AnnouncementOptions):Promise<void>{if(!scope||!validAnnouncements(options)){throw new Error('Invalid announcement settings');}await this.storage.put('announcements:'+scope,JSON.stringify(options));await this.storage.flush();}
   load(): string {
     const value = this.storage.getSync('client_id', '');
     return typeof value === 'string' ? value : '';

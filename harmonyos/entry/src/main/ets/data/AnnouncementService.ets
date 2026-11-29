@@ -1,0 +1,71 @@
+import { common } from '@kit.AbilityKit';
+import { reminderAgentManager } from '@kit.BackgroundTasksKit';
+import { notificationManager } from '@kit.NotificationKit';
+import { Announcement, AnnouncementSnapshot, AnnouncementOptions, emptyAnnouncements, defaultAnnouncements } from '../model/AnnouncementOwner';
+export interface AnnouncementUi { plan:AnnouncementSnapshot; options:AnnouncementOptions; status:string; busy:boolean; scheduled:number; }
+export function initialAnnouncementUi():AnnouncementUi{return {plan:emptyAnnouncements(),options:defaultAnnouncements(),status:'未开启',busy:false,scheduled:0};}
+function group(scope:string,row:Announcement):string{return JSON.stringify(['showly',scope,row.key,row.at]);}
+// Single serialized system reconciliation. The OS is the durable registry;
+// no Trakt token, queue, history, or write authority enters this service.
+export class AnnouncementService{
+ private ui:AnnouncementUi=initialAnnouncementUi();
+ private listeners:((ui:AnnouncementUi)=>void)[]=[];
+ private revision:number=0;
+ private running:boolean=false;
+ private pending:boolean=false;
+ snapshot():AnnouncementUi{return this.ui;}
+ subscribe(listener:(ui:AnnouncementUi)=>void):void{this.listeners.push(listener);listener(this.ui);}
+ unsubscribe(listener:(ui:AnnouncementUi)=>void):void{this.listeners=this.listeners.filter((l:(ui:AnnouncementUi)=>void)=>l!==listener);}
+ private publish(status:string,busy:boolean,scheduled:number):void{this.ui={plan:this.ui.plan,options:this.ui.options,status:status,busy:busy,scheduled:scheduled};for(const l of this.listeners){l(this.ui);}}
+ apply(plan:AnnouncementSnapshot,options:AnnouncementOptions):void{
+  const same=this.ui.plan===plan&&JSON.stringify(this.ui.options)===JSON.stringify(options);
+  if(same){return;}this.ui={plan:plan,options:options,status:'等待核对系统提醒',busy:true,scheduled:0};this.revision++;this.pending=true;this.publish(this.ui.status,true,0);this.drain();
+ }
+ retry():void{this.revision++;this.pending=true;this.drain();}
+ async authorize(context:common.UIAbilityContext):Promise<boolean>{
+  try{if(!await notificationManager.isNotificationEnabled()){await notificationManager.requestEnableNotification(context);}return await notificationManager.isNotificationEnabled();}catch(error){return false;}
+ }
+ private async drain():Promise<void>{
+  if(this.running){return;}this.running=true;
+  try{while(this.pending){this.pending=false;const token=this.revision,plan=this.ui.plan,opts=this.ui.options;let count=0;
+   try{
+    const native=await reminderAgentManager.getAllValidReminders();
+    if(token!==this.revision){continue;}
+    const desired=new Map<string,Announcement>();
+    if(plan.scope&&(opts.episodes||opts.movies)){for(const row of plan.rows){if(row.at>Date.now()){desired.set(group(plan.scope,row),row);}}}
+    const retained=new Set<string>(),used=new Set<number>();
+    // All reminders belong to this dedicated app subsystem. Unknown or
+    // stale records are removed rather than adopted into another account.
+    for(const info of native){
+     if(token!==this.revision){break;}
+     const key=info.reminderReq.groupId??'';
+     if(!desired.has(key)||retained.has(key)){await reminderAgentManager.cancelReminder(info.reminderId);}
+     else{retained.add(key);used.add(info.reminderReq.notificationId??0);count++;}
+    }
+    if(token!==this.revision){continue;}
+    if(!desired.size){this.publish('无待安排提醒',false,0);continue;}
+    if(!await notificationManager.isNotificationEnabled()){if(token===this.revision){this.publish('系统通知未授权',false,count);}continue;}
+    for(const row of plan.rows){
+     if(token!==this.revision){break;}
+     const key=group(plan.scope,row);if(!desired.has(key)||retained.has(key)||row.at<=Date.now()){continue;}
+     let id=1;while(used.has(id)){id++;}used.add(id);
+     const d=new Date(row.at);
+     const req:reminderAgentManager.ReminderRequestCalendar={
+      reminderType:reminderAgentManager.ReminderType.REMINDER_TYPE_CALENDAR,
+      dateTime:{year:d.getFullYear(),month:d.getMonth()+1,day:d.getDate(),hour:d.getHours(),minute:d.getMinutes(),second:d.getSeconds()},
+      // Generic system notification prevents exposing an old account's
+      // private titles if the OS cannot cancel during an identity transition.
+      title:'Showly 影视提醒',content:'有影视播出或上映，请打开应用查看提醒计划。',
+      notificationId:id,groupId:key,ringDuration:0,
+      slotType:notificationManager.SlotType.CONTENT_INFORMATION,
+      wantAgent:{pkgName:'com.noregret.showly.harmony',abilityName:'EntryAbility'}
+     };
+     const reminderId=await reminderAgentManager.publishReminder(req);
+     if(token!==this.revision){await reminderAgentManager.cancelReminder(reminderId);break;}
+     retained.add(key);count++;
+    }
+    if(token===this.revision){this.publish('系统已接受 '+count+' 条提醒',false,count);}
+   }catch(error){if(token===this.revision){this.publish('系统提醒未全部安排：可能受设备权限、管控或数量限制。可查看本地计划。',false,count);}}
+  }}finally{this.running=false;if(this.pending){this.drain();}}
+ }
+}

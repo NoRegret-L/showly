@@ -2,7 +2,7 @@ name: HarmonyOS preview CI and release
 
 on:
   push:
-    branches: [harmonyos-bootstrap, harmonyos-build115]
+    branches: [harmonyos-bootstrap, harmonyos-build116]
     paths:
       - '.github/workflows/harmonyos-bootstrap.yml'
       - 'harmonyos/**'
@@ -66,14 +66,21 @@ jobs:
       # committed to source enables it; no restore-keys or self-signed cache.
       - name: Read trusted closure pin
         id: closure-pin
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           pin=harmonyos/ci/sdk-closure-pin.txt
           if [[ ! -f "$pin" ]]; then exit 0; fi
           mapfile -t lines < "$pin"
           [[ ${#lines[@]} == 2 && "${lines[0]}" =~ ^closure-6\.1\.1\.280-Linux-X64-[a-f0-9]{40}-[0-9]+-[0-9]+$ && "${lines[1]}" =~ ^[a-f0-9]{64}$ ]] || exit 1
-          echo "key=${lines[0]}" >> "$GITHUB_OUTPUT"
-          echo "sha=${lines[1]}" >> "$GITHUB_OUTPUT"
+          if bash harmonyos/tools/sdk_probe39_pin.sh; then
+            echo "Probe39 independently pinned proof verified" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::notice::Probe39 proof unavailable; retain previous trusted pin."
+            echo "key=${lines[0]}" >> "$GITHUB_OUTPUT"
+            echo "sha=${lines[1]}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Restore independently pinned SDK candidate
         if: steps.closure-pin.outputs.key != ''
         id: closure-cache
@@ -92,6 +99,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PIN_KEY: ${{ steps.closure-pin.outputs.key }}
           PIN_SHA: ${{ steps.closure-pin.outputs.sha }}
+          PIN_ARTIFACT: ${{ steps.closure-pin.outputs.artifact }}
+          PIN_OUTER_SHA: ${{ steps.closure-pin.outputs.outer_sha }}
         run: |
           set -euo pipefail
           python3 harmonyos/tools/sdk_restore_race.py
@@ -272,6 +281,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund --prefix .github/ci/ts
           export SHOWLY_REAL_TSC="$GITHUB_WORKSPACE/.github/ci/ts/node_modules/.bin/tsc"
           export PATH="$GITHUB_WORKSPACE/.github/ci/ts/node_modules/.bin:$PATH"
+          python3 harmonyos/tools/test_announcements.py
           export SHOWLY_ONEPASS_QUEUE="$RUNNER_TEMP/onepass"
           # Same 34 historical fixtures; per-project independent compiler fallback.
           python3 .github/ci/ts/onepass_graph.py | tee "$RUNNER_TEMP/onepass.log"
@@ -282,7 +292,7 @@ jobs:
 
   publish-preview:
     needs: [verify, regressions]
-    if: ${{ github.event_name == 'push' && github.repository == 'NoRegret-L/showly' && (github.ref == 'refs/heads/harmonyos-bootstrap' || github.ref == 'refs/heads/harmonyos-build115') }}
+    if: ${{ github.event_name == 'push' && github.repository == 'NoRegret-L/showly' && (github.ref == 'refs/heads/harmonyos-bootstrap' || github.ref == 'refs/heads/harmonyos-build116') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -340,7 +350,7 @@ jobs:
             exit 1
           fi
           # A stale run must not create tags on an advanced branch tip.
-          [[ "$GITHUB_REF_NAME" == harmonyos-bootstrap || "$GITHUB_REF_NAME" == harmonyos-build115 ]]
+          [[ "$GITHUB_REF_NAME" == harmonyos-bootstrap || "$GITHUB_REF_NAME" == harmonyos-build116 ]]
           head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq '.object.sha')"
           [[ "$head" == "$GITHUB_SHA" ]] || { echo "::error::Branch advanced during verification; build the current tip."; exit 1; }
           echo "Release phase: inspect exact tag"

@@ -50,6 +50,9 @@ import { ArtworkImage } from './ArtworkImage';
 import { MediaInputVersion } from '../model/MediaInputVersion';
 import { DetailSession, SeasonSummary, summarizeSeasons } from '../model/DetailSession';
 import { DetailEpisodeList } from './DetailEpisodeList';
+import { AnnouncementOwner, AnnouncementInput, AnnouncementOptions, defaultAnnouncements } from '../model/AnnouncementOwner';
+import { AnnouncementService } from '../data/AnnouncementService';
+import { AnnouncementSettings } from './AnnouncementSettings';
 import { EpisodeRowsOwner, EpisodeDisplayRow } from '../model/EpisodeRowsOwner';
 import { specialWatches, SpecialWatch } from '../model/EpisodeDetailOwner';
 import { RemoteShowObservation } from '../model/RemoteObservation';
@@ -290,6 +293,46 @@ struct Index {
   private relatedBack:Media[]=[];
   private relatedOffsets:number[]=[];
   @State episodePage: boolean=false;
+  private announcements:AnnouncementOwner=new AnnouncementOwner();
+  private announcementService:AnnouncementService=new AnnouncementService();
+  private announcementScope():string{
+    const scope=this.currentProgressScope();
+    return this.ready&&this.episodeReady&&scope&&(!this.hasAccount()||!!this.activeCloud()&&this.cloudFresh)&&this.progressFlagScope===scope&&this.collectionScope===scope?scope:'';
+  }
+  private suspendAnnouncements():void{
+    this.announcementService.apply(this.announcements.update('',defaultAnnouncements(),[],Date.now()),defaultAnnouncements());
+  }
+  private refreshAnnouncements():void{
+    const scope=this.announcementScope(),settings=this.settings;
+    if(!scope||!settings){this.suspendAnnouncements();return;}
+    const options=settings.loadAnnouncements(scope),now=Date.now();
+    if(!options.episodes&&!options.movies){this.announcementService.apply(this.announcements.update(scope,options,[],now),options);return;}
+    const sources=new Map<string,CalendarSource>();
+    if(this.calendarSourceScope===this.calendarScopeKey()){for(const source of this.calendarSources){sources.set(source.media.id,source);}}
+    const movies=new Map<string,PersonalMovie>();
+    if(this.movieCalendarCurrent()){for(const row of this.movieCalendarData?.movies??[]){movies.set(row.media.id,row);}}
+    const rows:AnnouncementInput[]=[];
+    for(const member of this.personalLibrary()){
+      const item=member.media;if(!isTraktMedia(item)){continue;}
+      const source=sources.get(item.id),movie=movies.get(item.id);
+      const release=item.kind==='movie'?(movie?.dateUncertain?'':movie?.released??''):(this.titleIndex.get(item.id)?.collection?.release??'');
+      rows.push({media:item,title:this.displayTitle(item),tracked:hasTrackingEvidence(member),queued:member.queued,held:this.flagIndex.get(item.id)?.held??false,hidden:this.isHidden(item),release:release,full:source?.full,watchedIds:source?.watchedIds});
+    }
+    this.announcementService.apply(this.announcements.update(scope,options,rows,now),options);
+  }
+  private async editAnnouncements(options:AnnouncementOptions):Promise<void>{
+    const scope=this.announcementScope(),settings=this.settings;
+    if(!scope||!settings){return;}
+    if(options.episodes||options.movies){await this.announcementService.authorize(this.context());}
+    if(scope!==this.announcementScope()){return;}
+    try{await settings.saveAnnouncements(scope,options);if(scope===this.announcementScope()){this.refreshAnnouncements();}}catch(error){this.setupStatus='提醒设置保存失败。';}
+  }
+  private async retryAnnouncements():Promise<void>{
+    const scope=this.announcementScope();if(!scope){this.suspendAnnouncements();return;}
+    const options=this.settings?.loadAnnouncements(scope)??defaultAnnouncements();
+    if(options.episodes||options.movies){await this.announcementService.authorize(this.context());}
+    if(scope===this.announcementScope()){this.refreshAnnouncements();this.announcementService.retry();}
+  }
   private episodeRowOwner=new EpisodeRowsOwner();
   private detailWatchTimes:Map<number,number>=new Map<number,number>();
   private detailWatchScope:string='';
@@ -788,6 +831,7 @@ struct Index {
 
   onPageShow(): void {
     this.pageVisible = true;
+    this.refreshAnnouncements();
     this.updateCacheLifecycle();
     this.updateSearchContext();
     this.resumeDetail();
@@ -925,6 +969,7 @@ struct Index {
   // A busy auth/DB/sync operation no longer drops the network-resume event.
   // Coalesce to a single pending event, not a periodic retry loop.
   private onObservationAuthChanged(): void {
+    this.suspendAnnouncements();
     if(this.detailListsOpen&&!this.detailListsCurrent()){this.closeDetailLists();}
     if(this.visualFilterKind&&!this.visualFilterCurrent()){this.closeVisualFilters();}
     if (this.manualRunning && !this.signedIn) { this.manualSignal.cancel(); }
@@ -1770,6 +1815,7 @@ struct Index {
     }else if(pending){this.personalLibraryIndex.clear();this.libraryIndex.clear();}
     if(!handled){this.onPresentationChanged();}
     this.refreshSearchLocal();
+    this.refreshAnnouncements();
   }
   private updateSearchCandidatesForLibraryChanges(changes:PersonalLibraryChange[]):void{
     if(!this.searchController.source){return;}
@@ -1886,6 +1932,7 @@ struct Index {
   }
   private onMoviesChanged(): void {
     this.displayRevisions.moviesChanged();this.collectionDependencies.sourceChanged('movie');
+    this.refreshAnnouncements();
     const slot=this.scrollSlot();
     if(!slot||slot==='movie'||slot==='movieCalendar'||slot==='library'||slot==='discover'||slot==='search'){this.onPresentationChanged();}
   }
@@ -1900,6 +1947,7 @@ struct Index {
     this.hiddenIndex = new Set<string>(this.collectionState.hidden.map((row: HiddenEntry) => row.media.id));
     this.hiddenShowKey = JSON.stringify(Array.from(this.hiddenIndex).filter((id: string) => id.startsWith('show:')).sort());
     this.hiddenMovieKey = JSON.stringify(Array.from(this.hiddenIndex).filter((id: string) => id.startsWith('movie:')).sort());
+    this.refreshAnnouncements();
     this.onPresentationChanged();
   }
   private onFlagsChanged(): void {
@@ -3756,6 +3804,7 @@ struct Index {
   }
 
   private clearCloud(): void {
+    this.suspendAnnouncements();
     this.historyOwner.clear(); this.historyRows.replace([],[],[]);
     this.clearCollectionViews();
     this.movieTitleOrder.clear();this.movieAllTitleOrder.clear();this.showCollectionTitleOrder.clear();this.movieCollectionTitleOrder.clear();
@@ -5045,6 +5094,7 @@ struct Index {
     try {
       this.progressFlags = this.settings.loadProgressFlags(scope);
       this.progressFlagScope = scope;
+      this.refreshAnnouncements();
     } catch (error) { this.setProgressOptionStatus('置顶与暂缓设置无法读取，未覆盖原记录。'); }
   }
 
@@ -5063,6 +5113,7 @@ struct Index {
       await settings.saveProgressFlags(scope, flags);
       if (this.currentProgressScope() !== scope) { return; }
       this.progressFlags = flags;
+      this.refreshAnnouncements();
       this.nextPage = 1;
       this.movieProgressPage = 1;
       this.setProgressOptionStatus('');
@@ -5487,6 +5538,7 @@ struct Index {
       this.calendarMemo.clear();
       this.requestPresentation();
     }
+    this.refreshAnnouncements();
   }
   private calendarCurrent(): boolean {
     if (this.mediaMode==='movie') { return this.movieCalendarCurrent(); }
@@ -6399,6 +6451,7 @@ struct Index {
       this.collectionState = this.settings.loadCollectionState(scope);
       this.collectionScope = scope;
       this.onCollectionStateChanged();
+      this.refreshAnnouncements();
     } catch (error) { this.collectionRuleStatus = '隐藏及添加记录读取失败；未覆盖原记录。'; }
   }
   private async editHidden(media: Media): Promise<void> {
@@ -7355,6 +7408,7 @@ struct Index {
   private chooseSettingsSection(section:string):void{
     if(this.tab!=='account'||!validSettingsSection(section)){return;}
     this.settingsSection=section;
+    if(section==='announcements'){this.refreshAnnouncements();}
     this.getUIContext().postFrameCallback(new RestoreScrollFrame(()=>{if(this.tab==='account'&&this.settingsSection===section){try{this.detailScroller.scrollTo({xOffset:0,yOffset:0,animation:false});}catch(error){}}}));
   }
   private openSettingsMenu():void{this.navigate('account');this.chooseSettingsSection('menu');}
@@ -7683,6 +7737,7 @@ struct Index {
       SettingsEntry({label:'常规设置',subtitle:'影视资料语言、观看日期',onTap:()=>{this.chooseSettingsSection('general');}})
       SettingsEntry({label:'外观',subtitle:'跟随系统、浅色及深色',onTap:()=>{this.chooseSettingsSection('appearance');}})
       SettingsEntry({label:'剧透保护',subtitle:'进度及分集标题、评分、点击揭示',onTap:()=>{this.chooseSettingsSection('spoilers');}})
+      SettingsEntry({label:'通知与提醒',subtitle:'剧集播出、电影上映及系统授权',onTap:()=>{this.chooseSettingsSection('announcements');}})
       SettingsEntry({label:'播放渠道',subtitle:'地区及播放服务',onTap:()=>{this.chooseSettingsSection('playback');}})
       SettingsEntry({label:'备份与恢复',subtitle:'导出及恢复预览',onTap:()=>{this.chooseSettingsSection('backup');}})
       SettingsEntry({label:'关于与更新',subtitle:'版本、更新、验收计划',onTap:()=>{this.chooseSettingsSection('about');}})
@@ -7716,6 +7771,8 @@ struct Index {
         FilterChip({label:'点击揭示',selected:this.progressTapReveal,onSelect:()=>{this.toggleProgressSpoiler('reveal');}})
         Text('影视简介及收藏剧透偏好仍在对应页面设置。').fontSize(12).width('100%')
         if(this.progressUi.optionStatus){Text(this.progressUi.optionStatus).fontSize(12).width('100%')}
+      }else if(this.settingsSection==='announcements'){
+        AnnouncementSettings({service:this.announcementService,onChange:(options:AnnouncementOptions)=>{this.editAnnouncements(options);},onRetry:()=>{this.retryAnnouncements();},onOpen:(media:Media,season:number)=>{if(this.announcementScope()===this.announcementService.snapshot().plan.scope){this.openDetail(media,false,season);}}})
       }else if(this.settingsSection==='playback'){
             WatchSettings({options:this.watchOptions,onChange:(value:WatchOptions)=>{this.watchOptions=value;},onCredential:(version:number)=>{this.watchCredentialVersion=version;}})
 

@@ -12,8 +12,21 @@ set -euo pipefail
 source=${BASH_REMATCH[1]}; run=${BASH_REMATCH[2]}; attempt=${BASH_REMATCH[3]}
 gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$source" --arg repo "$GITHUB_REPOSITORY" --argjson attempt "$attempt" '.conclusion=="success" and .head_sha==$sha and .head_repository.full_name==$repo and .run_attempt==$attempt and .path==".github/workflows/harmonyos-sdk-closure-probe.yml"' >/dev/null
 start=$(date +%s%N)
-gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "sdk-portable-$source-$attempt" --dir .
-echo "SDK portable transfer nanoseconds=$(( $(date +%s%N)-start ))"
+if [[ -n "${PIN_ARTIFACT:-}" && -n "${PIN_OUTER_SHA:-}" ]]; then
+  [[ "${PIN_ARTIFACT:-}" =~ ^[0-9]+$ && "${PIN_OUTER_SHA:-}" =~ ^[a-f0-9]{64}$ ]]
+  gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${PIN_ARTIFACT:-}/zip" > portable.zip
+  echo "SDK portable transfer nanoseconds=$(( $(date +%s%N)-start ))"
+  start=$(date +%s%N)
+  printf '%s  %s\n' "${PIN_OUTER_SHA:-}" portable.zip | sha256sum -c -
+  echo "SDK outer ZIP verify nanoseconds=$(( $(date +%s%N)-start ))"
+  start=$(date +%s%N)
+  unzip -p portable.zip closure-sdk.tar.zst > closure-sdk.tar.zst
+  rm portable.zip
+  echo "SDK ZIP extract nanoseconds=$(( $(date +%s%N)-start ))"
+else
+  gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "sdk-portable-$source-$attempt" --dir .
+  echo "SDK portable transfer nanoseconds=$(( $(date +%s%N)-start ))"
+fi
 start=$(date +%s%N)
 printf '%s  %s\n' "$PIN_SHA" closure-sdk.tar.zst | sha256sum -c -
 echo "SDK portable verify nanoseconds=$(( $(date +%s%N)-start ))"

@@ -1,8 +1,8 @@
 name: HarmonyOS SDK traced dependency closure
-# Build115: trace exact released Build114 and candidate source.
+# Build116: trace exact released Build115 and candidate source; new reminder APIs require clean native comparison.
 on:
   push:
-    branches: [harmonyos-bootstrap, harmonyos-build115]
+    branches: [harmonyos-bootstrap, harmonyos-build116]
     paths: ['.github/workflows/harmonyos-sdk-closure-probe.yml']
   workflow_dispatch:
 permissions:
@@ -48,7 +48,7 @@ jobs:
           build=(hvigorw assembleHap --mode module -p module=entry@default -p product=default -p buildMode=debug --no-daemon --optimization-strategy=performance)
           parent="$RUNNER_TEMP/parent-source"
           mkdir "$parent"
-          baseline=5954aabe0dd9a055c14444da7a39886a8ddb196b
+          baseline=030264a0c3f7dcf9505515907ae7a47765354e70
           git cat-file -e "$baseline^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$baseline"
           git archive "$baseline" harmonyos | tar -xf - -C "$parent"
           echo "Closure parent=$(git rev-parse "$baseline") current=$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -6,5 +6,5 @@ export function detailListCurrent(open:boolean,visible:boolean,detail:boolean,ca
   return open&&visible&&detail&&!!captured&&captured===current;
 }
 export function validSettingsSection(section:string):boolean{
-  return ['menu','account','general','appearance','spoilers','playback','backup','about'].includes(section);
+  return ['menu','account','general','appearance','spoilers','announcements','playback','backup','about'].includes(section);
 }
