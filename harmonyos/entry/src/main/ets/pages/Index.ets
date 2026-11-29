@@ -89,6 +89,7 @@ import { syncSelectedMedia, reconcilePendingMedia, exportWatchlistAdditions } fr
 import { checkpointEpisodes, checkpointMedia, adoptEpisodeCloud, adoptMediaCloud } from '../data/ThreeWaySync';
 import { threeWayLabel } from '../model/ThreeWay';
 import { NextShow } from '../data/NextShows';
+import { HistoryRepository } from '../data/HistoryRepository';
 import { HistoryOwner, HistoryEntry, HistoryEpisode, HistorySnapshot, HistoryPeriodOption, HISTORY_PERIODS, initialHistory, validHistoryPeriod } from '../model/HistoryOwner';
 import { RevisionMemo, projectionKey } from '../model/ReadModelCache';
 import { CandidateInput, CandidateBatch, CandidateResult, ProgressCandidateIndex } from '../model/ProgressCandidates';
@@ -210,6 +211,7 @@ struct Index {
   private historyRows:PageStateOwner<HistoryEntry,HistoryEntry[]>=new PageStateOwner<HistoryEntry,HistoryEntry[]>((row:HistoryEntry)=>row.episode?[row.episode.media.id]:[]);
   private historyScroller:Scroller=new Scroller();
   private historyOwner:HistoryOwner=new HistoryOwner();
+  private historyRepository:HistoryRepository=new HistoryRepository();
   @State historyUi:HistorySnapshot=initialHistory();
   private pageWorks:PageWorkSet=this.createPageWorks();
   private sortJobs:PageSortJobs=new PageSortJobs(this.pageWorks);
@@ -1039,7 +1041,7 @@ struct Index {
       this.requestPresentation(); return;
     }
     this.syncCoordinator.reset();
-    this.historyOwner.clear(); this.historyRows.replace([],[],[]);
+    this.historyOwner.clear();this.historyRepository.clear(); this.historyRows.replace([],[],[]);
     this.lastEpisodeUpload = 0;
     this.clearCollectionViews();
     this.clearProgressCandidates();
@@ -2349,7 +2351,7 @@ struct Index {
   }
   private releaseInactiveCaches(pressure: boolean): void {
     if(pressure||!this.pageVisible||this.tab!=='library'||this.selectedMedia){this.clearCollectionFanart();}
-    if(pressure||this.scrollSlot()!=='history'){this.historyOwner.clear();this.historyRows.replace([],[],[]);}
+    if(pressure||this.scrollSlot()!=='history'){this.historyOwner.clear();this.historyRepository.clear();this.historyRows.replace([],[],[]);}
     if(this.scrollSlot()!=='show'){this.progressRevealed.clear();}
     const residency=cacheResidency(this.pageVisible,this.tab,this.mediaMode,this.progressMode,!!this.selectedMedia);
     const generation=this.cacheLifecycle.generation();
@@ -2443,13 +2445,20 @@ struct Index {
     if(this.scrollSlot()==='history'){
       try{
         const ui=this.historyUi;
-        this.historyOwner.update(account,account?this.nextShows:[]);
-        if(account){const loaded=await this.ensureSpecials(account);if(!current()){return;}if(!loaded){throw new Error('Special history unavailable');}}
-        const historyMembers=new Set<string>(this.personalLibrary().filter((r:PersonalLibraryRow)=>r.media.kind==='show'&&(r.queued||hasTrackingEvidence(r))).map((r:PersonalLibraryRow)=>r.media.id));
+        const store=this.episodeStore,cloud=this.displayCloud(),memberRevision=this.libraryRevision,mediaVersion=this.mediaInput.version();
+        if(!store||!this.episodeReady||!account){throw new Error('History scope unavailable');}
+        const storeRevision=store.assertProjectionReadable();
+        const members=this.personalLibrary().filter((r:PersonalLibraryRow)=>r.media.kind==='show'&&(r.queued||hasTrackingEvidence(r))).map((r:PersonalLibraryRow)=>r.media);
+        const historyMembers=new Set<string>(members.map((r:Media)=>r.id));
+        const historyCurrent=():boolean=>current()&&cloud===this.displayCloud()&&memberRevision===this.libraryRevision&&mediaVersion===this.mediaInput.version()&&store.projectionReadable(storeRevision);
+        const history=await this.historyRepository.read(store,account,members,cloud,this.cloudUuid,historyCurrent);
+        if(!historyCurrent()){return;}
+        const loaded=await this.ensureSpecials(account);if(!historyCurrent()){return;}if(!loaded){throw new Error('Special history unavailable');}
+        this.historyOwner.update(account,history.rows);
         this.historyOwner.setSpecials(account,this.specialOwner.history(account).filter((r:HistoryEpisode)=>historyMembers.has(r.media.id)));
         const rows=this.historyOwner.rows(ui.period,ui.query,Date.now(),(r:HistoryEpisode)=>this.displayTitle(r.media),(r:HistoryEpisode)=>this.displayEpisode(r.media,r.season,r.id,r.title));
-        const committed=await this.historyRows.submit(rows,rows.map((r:HistoryEntry)=>r.key),rows.map((r:HistoryEntry)=>this.historyRowKey(r)),differ,current);
-        if(committed&&current()&&ui.period===this.historyUi.period&&ui.query===this.historyUi.query){this.historyUi={period:ui.period,query:ui.query,loading:false,error:'',count:rows.filter((r:HistoryEntry)=>!!r.episode).length};this.restoreScroll('history');}
+        const committed=await this.historyRows.submit(rows,rows.map((r:HistoryEntry)=>r.key),rows.map((r:HistoryEntry)=>this.historyRowKey(r)),differ,historyCurrent);
+        if(committed&&historyCurrent()&&ui.period===this.historyUi.period&&ui.query===this.historyUi.query){this.historyUi={period:ui.period,query:ui.query,loading:false,error:'',count:rows.filter((r:HistoryEntry)=>!!r.episode).length,notice:history.incomplete?'部分观看记录缺少可核实的时间或分集资料，已显示可验证记录。':''};this.restoreScroll('history');}
       }catch(error){if(current()){this.historyUi={period:this.historyUi.period,query:this.historyUi.query,loading:false,error:'历史读取失败，点击重试。',count:0};}}
       return;
     }
@@ -3870,7 +3879,7 @@ struct Index {
 
   private clearCloud(): void {
     this.clearSpecialScope();this.deferAnnouncements();
-    this.historyOwner.clear(); this.historyRows.replace([],[],[]);
+    this.historyOwner.clear();this.historyRepository.clear(); this.historyRows.replace([],[],[]);
     this.clearCollectionViews();
     this.movieTitleOrder.clear();this.movieAllTitleOrder.clear();this.showCollectionTitleOrder.clear();this.movieCollectionTitleOrder.clear();
     this.clearProgressCandidates();
@@ -6382,8 +6391,15 @@ struct Index {
   }
 
   private historyRowKey(row:HistoryEntry):string{
-    const ep=row.episode;return ep?JSON.stringify([row.key,ep.at,this.displayTitle(ep.media),this.displayEpisode(ep.media,ep.season,ep.id,ep.title),this.artwork(ep.media)]):row.key;
+    const ep=row.episode;return ep?JSON.stringify([row.key,ep.at,this.displayTitle(ep.media),this.historyEpisodeLabel(ep),this.historyRatingLabel(ep),this.artwork(ep.media)]):row.key;
   }
+  private historyRevealKey(row:HistoryEpisode,field:string):string{return JSON.stringify([this.currentProgressScope(),row.media.id,row.id,field]);}
+  private historyEpisodeLabel(row:HistoryEpisode):string{return collectionSpoilerText(this.displayEpisode(row.media,row.season,row.id,row.title),this.progressEpisodeHidden,this.progressRevealed.has(this.historyRevealKey(row,'title')));}
+  private historyRatingLabel(row:HistoryEpisode):string{
+    const rating=this.seasonExtras.presentation.episodeRating(row.id,this.partRatingScope());
+    return rating===undefined?'':collectionSpoilerText(rating.toFixed(1),this.progressRatingHidden,this.progressRevealed.has(this.historyRevealKey(row,'rating')));
+  }
+  private revealHistory(row:HistoryEpisode,field:string):void{if(!this.progressTapReveal){return;}this.progressRevealed.add(this.historyRevealKey(row,field));this.refreshPresentationRows([row.media.id]);}
   private async selectHistoryPeriod(value:string):Promise<void>{
     if(!validHistoryPeriod(value)){return;}
     try{await this.settings?.saveHistoryPeriod(value);this.historyUi={period:value,query:this.historyUi.query,loading:true,error:'',count:0};this.requestPresentation();}
@@ -6402,7 +6418,8 @@ struct Index {
             catch(error){this.historyUi={period:this.historyUi.period,query:this.historyUi.query,loading:false,error:'无法打开时间筛选。',count:this.historyUi.count};}
           })
           if(!this.historyUi.count&&!this.historyUi.loading){Text('仅显示已知最后观看时间的分集；未知记录不补造。').fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')}
-          if(this.historyUi.error){Text(this.historyUi.error).fontSize(13);Button('重试').onClick(()=>{this.historyOwner.clear();this.requestPresentation();})}
+          if(this.historyUi.notice){Text(this.historyUi.notice).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')}
+          if(this.historyUi.error){Text(this.historyUi.error).fontSize(13);Button('重试').onClick(()=>{this.historyOwner.clear();this.historyRepository.clear();this.requestPresentation();})}
           else if(this.hasAccount()&&!this.displayCloud()&&!this.authBusy&&!this.cloudBusy&&!this.localBusy){Text('个人库暂不可用，请重试同步。').fontSize(13)}
           else if(this.historyUi.loading||this.localBusy||this.cloudBusy){LoadingProgress().width(24).height(24)}
           else if(!this.historyUi.count){Text('暂无符合条件且日期可验证的观看记录。').fontSize(13)}
@@ -6422,7 +6439,8 @@ struct Index {
       this.posterImage(row.media,80,120)
       Column({space:5}){
         Text(this.displayTitle(row.media)).fontSize(16).fontWeight(FontWeight.Medium).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%')
-        Text('S'+row.season+'E'+row.number+' · '+this.displayEpisode(row.media,row.season,row.id,row.title)).fontSize(13).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%')
+        Text('S'+row.season+'E'+row.number+' · '+this.historyEpisodeLabel(row)).fontSize(13).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%').onClick(()=>{if(this.progressEpisodeHidden&&this.progressTapReveal){this.revealHistory(row,'title');}else{this.openDetail(row.media,false,row.season);}})
+        if(this.historyRatingLabel(row)){Text('★ '+this.historyRatingLabel(row)).fontSize(12).fontColor($r('app.color.showly_accent')).onClick(()=>{this.revealHistory(row,'rating');})}
         Text(new Date(row.at).toLocaleString()).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')
       }.layoutWeight(1)
     }.width('100%').padding(8).onClick(()=>{this.openDetail(row.media,false,row.season);})

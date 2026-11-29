@@ -4,7 +4,7 @@ import { matchesText } from './MediaPresentation';
 export interface HistorySource {media:Media;source?:ProgressSource;sourceStateKey?:string;sourceCatalogKey?:string;}
 export interface HistoryEpisode {media:Media;id:number;season:number;number:number;title:string;at:number;}
 export interface HistoryEntry {key:string;day:string;episode?:HistoryEpisode;}
-export interface HistorySnapshot {period:string;query:string;loading:boolean;error:string;count:number;}
+export interface HistorySnapshot {period:string;query:string;loading:boolean;error:string;count:number;notice?:string;}
 export interface HistoryPeriodOption {key:string;label:string;}
 export const HISTORY_PERIODS:HistoryPeriodOption[]=[{key:'thisWeek',label:'本周'},{key:'lastWeek',label:'上周'},{key:'thisMonth',label:'本月'},{key:'lastMonth',label:'上月'},{key:'30',label:'最近30天'},{key:'90',label:'最近90天'},{key:'365',label:'最近365天'},{key:'all',label:'全部时间'}];
 export function validHistoryPeriod(value:string):boolean{return HISTORY_PERIODS.some((p:HistoryPeriodOption)=>p.key===value);}

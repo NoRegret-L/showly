@@ -133,6 +133,8 @@ assert "await this.markBody(intent.showId, [episodeId], value, '', Date.now());"
 assert "watched ? watchedAt : Date.now(), authorized" in store
 assert "this.markBody(showId,ids,watched,autoUuid,watchedAt)" in store
 
-assert "this.historyOwner.update(account,account?this.nextShows:[])" in source
+assert "this.historyOwner.update(account,history.rows)" in source
+assert "this.historyRepository.read(store,account,members,cloud,this.cloudUuid,historyCurrent)" in source
+assert "r.queued||hasTrackingEvidence(r)" in source
 assert "current.intentSeq!==selected.intentSeq" in (root/"data"/"TraktSyncUpload.ets").read_text()
 assert "row.watchIntentSeq!==selected.watchIntentSeq" in (root/"data"/"TraktMediaSync.ets").read_text()

@@ -2,7 +2,7 @@ name: HarmonyOS preview CI and release
 
 on:
   push:
-    branches: [harmonyos-bootstrap, harmonyos-build119]
+    branches: [harmonyos-bootstrap, harmonyos-build120]
     paths:
       - '.github/workflows/harmonyos-bootstrap.yml'
       - 'harmonyos/**'
@@ -283,6 +283,7 @@ jobs:
           python3 harmonyos/tools/test_special_watches.py
           python3 harmonyos/tools/test_announcement_coordinator.py
           python3 harmonyos/tools/test_collection_actions.py
+          python3 harmonyos/tools/test_history_repository.py
           export SHOWLY_ONEPASS_QUEUE="$RUNNER_TEMP/onepass"
           # Same 34 historical fixtures; per-project independent compiler fallback.
           python3 .github/ci/ts/onepass_graph.py | tee "$RUNNER_TEMP/onepass.log"
@@ -293,7 +294,7 @@ jobs:
 
   publish-preview:
     needs: [verify, regressions]
-    if: ${{ github.event_name == 'push' && github.repository == 'NoRegret-L/showly' && (github.ref == 'refs/heads/harmonyos-bootstrap' || github.ref == 'refs/heads/harmonyos-build119') }}
+    if: ${{ github.event_name == 'push' && github.repository == 'NoRegret-L/showly' && (github.ref == 'refs/heads/harmonyos-bootstrap' || github.ref == 'refs/heads/harmonyos-build120') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -351,7 +352,7 @@ jobs:
             exit 1
           fi
           # A stale run must not create tags on an advanced branch tip.
-          [[ "$GITHUB_REF_NAME" == harmonyos-bootstrap || "$GITHUB_REF_NAME" == harmonyos-build119 ]]
+          [[ "$GITHUB_REF_NAME" == harmonyos-bootstrap || "$GITHUB_REF_NAME" == harmonyos-build120 ]]
           head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq '.object.sha')"
           [[ "$head" == "$GITHUB_SHA" ]] || { echo "::error::Branch advanced during verification; build the current tip."; exit 1; }
           echo "Release phase: inspect exact tag"

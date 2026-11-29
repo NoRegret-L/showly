@@ -1,8 +1,8 @@
 name: HarmonyOS SDK traced dependency closure
-# Build119: released Build118 and current membership transaction closure comparison.
+# Build120: released Build119 and current history read closure comparison.
 on:
   push:
-    branches: [harmonyos-bootstrap, harmonyos-build119]
+    branches: [harmonyos-bootstrap, harmonyos-build120]
     paths: ['.github/workflows/harmonyos-sdk-closure-probe.yml']
   workflow_dispatch:
 permissions:
@@ -48,7 +48,7 @@ jobs:
           build=(hvigorw assembleHap --mode module -p module=entry@default -p product=default -p buildMode=debug --no-daemon --optimization-strategy=performance)
           parent="$RUNNER_TEMP/parent-source"
           mkdir "$parent"
-          baseline=50abd08f734dcb0356bec894922806b6bf3b2577
+          baseline=36964f3531044b9f8c9a2cb66c12ca907b66fe12
           git cat-file -e "$baseline^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$baseline"
           git archive "$baseline" harmonyos | tar -xf - -C "$parent"
           echo "Closure parent=$(git rev-parse "$baseline") current=$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
