@@ -43,6 +43,7 @@ import { DetailHeader } from './DetailHeader';
 import { CollectionViewOwner, CollectionNetworkGroup, CollectionGenreOption, COLLECTION_NETWORK_GROUPS, COLLECTION_GENRES, toggleCollectionSelection, COLLECTION_RECENT_AMOUNTS, CollectionDependencyVersions, CollectionMetadataVersions, CollectionRatingRequest, CollectionRecoveryOwner, CollectionUiSnapshot, emptyCollectionUi, collectionUiNext, CollectionSpoilers, defaultCollectionSpoilers, collectionSpoilerText, progressRatingSpoilerText, collectionEmptyText } from '../model/CollectionViewOwner';
 import { StableDisplayOrder, StableOrderChange } from '../model/StableDisplayOrder';
 import { PageStateOwner, PageWork, PageWorkSet, PageSortJobs, PageSummary } from '../model/PageStateOwner';
+import { ProgressPageOwner, ProgressPageSnapshot, CollectionPageOwner, CollectionPageSnapshot } from '../model/PersonalPageOwner';
 import { ProgressTitleOrder } from '../model/ProgressTitleOrder';
 import { PresentationQueues, FramePublication } from '../model/PresentationQueue';
 import { ArtworkImage } from './ArtworkImage';
@@ -186,10 +187,14 @@ struct Index {
   private searchRows: PageStateOwner<Media,Media[]> = new PageStateOwner<Media,Media[]>((row: Media)=>[row.id]);
   private calendarRows: PageStateOwner<CalendarEntry,CalendarEntry[]> = new PageStateOwner<CalendarEntry,CalendarEntry[]>((row: CalendarEntry)=>[row.media.id]);
   private movieCalendarRows: PageStateOwner<MovieCalendarItem,MovieCalendarItem[]> = new PageStateOwner<MovieCalendarItem,MovieCalendarItem[]>((row: MovieCalendarItem)=>[row.movie.media.id]);
-  private showRows: PageStateOwner<ProgressEntry,ProgressRow[]> = new PageStateOwner<ProgressEntry,ProgressRow[]>((entry: ProgressEntry)=>entry.row?[entry.row.media.id]:[]);
-  private movieRowsSource: PageStateOwner<PersonalLibraryRow,PersonalLibraryRow[]> = new PageStateOwner<PersonalLibraryRow,PersonalLibraryRow[]>((row: PersonalLibraryRow)=>[row.media.id]);
-  private showCollectionRowsSource: PageStateOwner<CollectionGroup,PersonalLibraryRow[]> = new PageStateOwner<CollectionGroup,PersonalLibraryRow[]>((group: CollectionGroup)=>group.rows.map((row: PersonalLibraryRow)=>row.media.id));
-  private movieCollectionRowsSource: PageStateOwner<CollectionGroup,PersonalLibraryRow[]> = new PageStateOwner<CollectionGroup,PersonalLibraryRow[]>((group: CollectionGroup)=>group.rows.map((row: PersonalLibraryRow)=>row.media.id));
+  private progressOwner:ProgressPageOwner=new ProgressPageOwner();
+  private showCollectionOwner:CollectionPageOwner=new CollectionPageOwner();
+  private movieCollectionOwner:CollectionPageOwner=new CollectionPageOwner();
+  private showRows:PageStateOwner<ProgressEntry,ProgressRow[]>=this.progressOwner.showRows;
+  private movieRowsSource:PageStateOwner<PersonalLibraryRow,PersonalLibraryRow[]>=this.progressOwner.movieRows;
+  private showCollectionRowsSource:PageStateOwner<CollectionGroup,PersonalLibraryRow[]>=this.showCollectionOwner.rows;
+  private movieCollectionRowsSource:PageStateOwner<CollectionGroup,PersonalLibraryRow[]>=this.movieCollectionOwner.rows;
+  private collectionPageOwner():CollectionPageOwner{return this.mediaMode==='movie'?this.movieCollectionOwner:this.showCollectionOwner;}
   private collectionRowsSource():PageStateOwner<CollectionGroup,PersonalLibraryRow[]>{return this.mediaMode==='movie'?this.movieCollectionRowsSource:this.showCollectionRowsSource;}
   private collectionOwnerSlot():string{return this.mediaMode==='movie'?'libraryMovie':'libraryShow';}
   private collectionSortSlot():string{return this.mediaMode==='movie'?'collection-movie':'collection-show';}
@@ -217,10 +222,12 @@ struct Index {
   private mediaInput: MediaInputVersion=new MediaInputVersion();
   private displayRevisions: DisplayRevisions = new DisplayRevisions();
   @State sortedViewRevision: number = 0;
-  @State showSummary: PageSummary = {key:'',total:0,page:1,pages:1};
-  @State movieSummary: PageSummary = {key:'',total:0,page:1,pages:1};
-  @State collectionSummary: PageSummary = {key:'',total:0,page:1,pages:1};
-  @State collectionUi:CollectionUiSnapshot=emptyCollectionUi();
+  @State progressUi:ProgressPageSnapshot=this.progressOwner.snapshot();
+  @State collectionUi:CollectionPageSnapshot=this.showCollectionOwner.snapshot();
+  private publishProgressUi():void{const next=this.progressOwner.snapshot();if(next!==this.progressUi){this.progressUi=next;}}
+  private setNextStatus(value:string):void{this.progressOwner.status(value);this.publishProgressUi();}
+  private setProgressOptionStatus(value:string):void{this.progressOwner.optionStatus(value);this.publishProgressUi();}
+  private publishCollectionSnapshot():void{const next=this.collectionPageOwner().snapshot();if(next!==this.collectionUi){this.collectionUi=next;}}
   @State collectionSpoilers:CollectionSpoilers=defaultCollectionSpoilers();
   @State collectionRevealed:string[]=[];
   @State collectionFanart:Map<string,string>=new Map<string,string>();
@@ -231,8 +238,8 @@ struct Index {
   @State progressRatingHidden:boolean=false;
   @State progressTapReveal:boolean=false;
   private progressRevealed:Set<string>=new Set<string>();
-  private showCollectionRecovery:CollectionRecoveryOwner=new CollectionRecoveryOwner();
-  private movieCollectionRecovery:CollectionRecoveryOwner=new CollectionRecoveryOwner();
+  private showCollectionRecovery:CollectionRecoveryOwner=this.showCollectionOwner.recovery;
+  private movieCollectionRecovery:CollectionRecoveryOwner=this.movieCollectionOwner.recovery;
   private collectionStage:string='初始化';
   private collectionRecovery():CollectionRecoveryOwner{return this.mediaMode==='movie'?this.movieCollectionRecovery:this.showCollectionRecovery;}
   private clearCollectionFanart():void{
@@ -249,8 +256,7 @@ struct Index {
   }
   private collectionRecoveryScope():string{return JSON.stringify([this.currentProgressScope(),this.viewScope()]);}
   private publishCollectionUi(recent:PersonalLibraryRow[],other:boolean,error:string,retrying:boolean):void{
-    const next=collectionUiNext(this.collectionUi,recent,other,error,retrying);
-    if(next!==this.collectionUi){this.collectionUi=next;}
+    this.collectionPageOwner().publish(recent,other,error,retrying);this.publishCollectionSnapshot();
   }
   private showTitleRevision: number = 0;
   private movieTitleRevision: number = 0;
@@ -270,7 +276,7 @@ struct Index {
   private titleSortRevision: number = 0;
   private episodeSearchRevision: number = 0;
   private collectionMetaRevision: number = 0;
-  private candidateMemo: RevisionMemo<ProgressRow[]> = new RevisionMemo<ProgressRow[]>();
+  private candidateMemo: RevisionMemo<ProgressRow[]> = this.progressOwner.candidateMemo;
   private candidateExpiry: number = 0;
   private candidateRuns: number = 0;
   private cacheLifecycle: CacheLifecycle=new CacheLifecycle();
@@ -385,7 +391,7 @@ struct Index {
   private memorySubscribed: boolean=false;
   private memoryPending: boolean=false;
   private memoryTimer: number=-1;
-  private candidateIndex: ProgressCandidateIndex = new ProgressCandidateIndex();
+  private candidateIndex: ProgressCandidateIndex = this.progressOwner.candidates;
   private candidateWake: number = -1;
   private candidateWakeAt: number = 0;
   private candidateFailureKey: string = '';
@@ -393,8 +399,8 @@ struct Index {
   private viewport: ViewportTasks = new ViewportTasks();
   private viewportRouteKey: string = '';
   private libraryMemo: RevisionMemo<PersonalLibraryRow[]> = new RevisionMemo<PersonalLibraryRow[]>();
-  private progressTitleOrder=new ProgressTitleOrder();
-  private progressAllTitleOrder=new ProgressTitleOrder();
+  private progressTitleOrder=this.progressOwner.showOrder;
+  private progressAllTitleOrder=this.progressOwner.showAllOrder;
   private progressMemo: RevisionMemo<ProgressRow[]> = this.showRows.memo;
   private progressAllMemo: RevisionMemo<ProgressRow[]> = this.showRows.allMemo;
   private movieMemo: RevisionMemo<PersonalLibraryRow[]> = this.movieRowsSource.memo;
@@ -467,7 +473,6 @@ struct Index {
   @State localStatus: string = '';
   @State @Watch('onPresentationChanged') progressMode: string = 'next';
   @State @Watch('onShowsChanged') nextShows: NextShow[] = [];
-  @State nextStatus: string = '';
   @State @Watch('onShowViewChanged') progressPrefs: ProgressPreferences = defaultProgress();
   @State @Watch('onFlagsChanged') progressFlags: ProgressFlag[] = [];
   @State progressFlagScope: string = '';
@@ -479,7 +484,6 @@ struct Index {
   private filterScope: string = '';
   @State progressSearchOpen: boolean = false;
   @State progressDaysInput: string = '30';
-  @State progressOptionStatus: string = '';
   @State @Watch('onShowViewChanged') nextFilter: string = 'all';
   @State progressMenuId: string = '';
   private progressMenuScope:string='';
@@ -591,12 +595,13 @@ struct Index {
   @State collectionScope: string = '';
   @State @Watch('onCollectionViewChanged') collectionOptions: CollectionOptions = defaultCollection();
   @State collectionSearchOpen: boolean = false;
-  private showCollectionView:CollectionViewOwner=new CollectionViewOwner();
-  private movieCollectionView:CollectionViewOwner=new CollectionViewOwner();
+  private showCollectionView:CollectionViewOwner=this.showCollectionOwner.view;
+  private movieCollectionView:CollectionViewOwner=this.movieCollectionOwner.view;
   private collectionViewOwner():CollectionViewOwner{return this.mediaMode==='movie'?this.movieCollectionView:this.showCollectionView;}
   private captureCollectionView():void{this.collectionViewOwner().update(this.collectionFilter,this.collectionQuery,this.collectionStatusFilter,this.collectionGrid,this.collectionSearchOpen);}
   private restoreCollectionView():void{
     const view=this.collectionViewOwner().snapshot();
+    this.publishCollectionSnapshot();
     this.closeVisualFilters();this.collectionFilter=view.section;this.collectionQuery=view.query;
     this.collectionStatusFilter=view.status;this.collectionGrid=view.grid;this.collectionSearchOpen=view.searchOpen;
     this.collectionOptionKey='';this.reloadCollectionOptions();
@@ -658,20 +663,20 @@ struct Index {
   private resetSearchRemote():void{this.searchController.resetRemote();this.publishSearch();}
   private chooseSearchSource(offline:boolean):void{this.searchController.chooseOffline(offline);this.publishSearch();this.refreshSearchLocal();}
 
-  private movieTitleOrder=new StableDisplayOrder<MovieProgressSource>((x:MovieProgressSource)=>x.row);
-  private movieAllTitleOrder=new StableDisplayOrder<MovieProgressSource>((x:MovieProgressSource)=>x.row);
-  private showCollectionTitleOrder=new StableDisplayOrder<CollectionCandidate>((x:CollectionCandidate)=>x.row);
-  private movieCollectionTitleOrder=new StableDisplayOrder<CollectionCandidate>((x:CollectionCandidate)=>x.row);
+  private movieTitleOrder=this.progressOwner.movieOrder;
+  private movieAllTitleOrder=this.progressOwner.movieAllOrder;
+  private showCollectionTitleOrder=this.showCollectionOwner.order;
+  private movieCollectionTitleOrder=this.movieCollectionOwner.order;
   private collectionTitleOrder():StableDisplayOrder<CollectionCandidate>{return this.mediaMode==='movie'?this.movieCollectionTitleOrder:this.showCollectionTitleOrder;}
   private releaseCollectionOwner(kind:string):void{
     const owner=kind==='movie'?this.movieCollectionRowsSource:this.showCollectionRowsSource;
     owner.memo.clear();owner.allMemo.clear();owner.replace([],[],[]);
-    if(kind==='movie'){this.movieCollectionTitleOrder.clear();}else{this.showCollectionTitleOrder.clear();}
+    if(kind==='movie'){this.movieCollectionOwner.releaseDerived();}else{this.showCollectionOwner.releaseDerived();}
   }
   private clearCollectionOwners():void{this.releaseCollectionOwner('show');this.releaseCollectionOwner('movie');this.clearCollectionHeader();}
   private clearCollectionHeader():void{
     this.showCollectionRecovery.clear();this.movieCollectionRecovery.clear();
-    this.collectionUi=emptyCollectionUi();this.collectionRevealed=[];this.clearCollectionFanart();
+    this.showCollectionOwner.clearUi();this.movieCollectionOwner.clearUi();this.publishCollectionSnapshot();this.collectionRevealed=[];this.clearCollectionFanart();
   }
   private publishCollectionHeader():void{
     const key=JSON.stringify([this.currentProgressScope(),this.mediaMode,this.collectionDependencies.source(this.mediaMode),this.collectionDependencies.business(this.mediaMode),this.collectionRecentAmount,this.collectionScope]);
@@ -937,9 +942,7 @@ struct Index {
     this.cancelCatalogRepair();
     this.showRows.replace([], [], []);
     this.movieRowsSource.replace([], [], []);
-    this.showSummary = {key:'',total:0,page:1,pages:1};
-    this.movieSummary = {key:'',total:0,page:1,pages:1};
-    this.collectionSummary = {key:'',total:0,page:1,pages:1};
+    this.progressOwner.resetUi();this.publishProgressUi();
     this.discoverRows.replace([],[],[]);
     this.setDiscoverSummary(0,1,0);
     this.discoverMemo.clear();
@@ -2127,18 +2130,22 @@ struct Index {
   private async changeTabletColumns(value:number):Promise<void>{
     if(!validTabletColumns(value)||value===this.tabletColumns||!this.settings){return;}
     try{await this.settings.saveTabletColumns(value);this.tabletColumns=value;}
-    catch(error){this.progressOptionStatus='平板列数设置保存失败。';}
+    catch(error){this.setProgressOptionStatus('平板列数设置保存失败。');}
   }
   private viewScope(): string { return this.tab + ':' + this.mediaMode + ':' + this.progressMode + ':' + (this.selectedMedia?.id ?? ''); }
   private viewportChanged(item: Media, season: number, urls: string[], visible: boolean, tab: string, mode: string, slot: string = ''): void {
     if (!this.pageVisible || this.selectedMedia || tab !== this.tab || (mode && mode !== this.progressMode) || (tab!=='search' && item.kind!==this.mediaMode) || !canReadDetails(item)) { return; }
     if (this.viewport.update(item,season,urls,visible,slot)) { this.requestViewportPresentation(); }
   }
-  private onShowViewChanged(): void { if (this.pageVisible && !this.selectedMedia && this.tab==='progress' && this.mediaMode==='show' && this.progressMode==='next') { this.onPresentationChanged(); } }
-  private onMovieViewChanged(): void { if (this.pageVisible && !this.selectedMedia && this.tab==='progress' && this.mediaMode==='movie' && this.progressMode==='next') { this.onPresentationChanged(); } }
+  private onShowViewChanged(): void { if (this.pageVisible && !this.selectedMedia && this.tab==='progress' && this.mediaMode==='show' && this.progressMode==='next') { this.refreshPersonalView(); } }
+  private onMovieViewChanged(): void { if (this.pageVisible && !this.selectedMedia && this.tab==='progress' && this.mediaMode==='movie' && this.progressMode==='next') { this.refreshPersonalView(); } }
   private onCalendarViewChanged(): void { if (this.pageVisible && !this.selectedMedia && this.tab==='progress' && this.mediaMode==='show' && this.progressMode==='calendar') { this.onPresentationChanged(); } }
   private onMovieCalendarViewChanged(): void { if (this.pageVisible && !this.selectedMedia && this.tab==='progress' && this.mediaMode==='movie' && this.progressMode==='calendar') { this.onPresentationChanged(); } }
-  private onCollectionViewChanged(): void { if (!this.modeBusy) { this.captureCollectionView(); } if (this.pageVisible && !this.selectedMedia && this.tab==='library') { this.onPresentationChanged(); } }
+  private onCollectionViewChanged(): void { if (!this.modeBusy) { this.captureCollectionView(); } if (this.pageVisible && !this.selectedMedia && this.tab==='library') { this.refreshPersonalView(); } }
+  private refreshPersonalView():void{
+    if(this.activePresentationRoute()!==this.presentationRoute||this.visualFilterKind&&!this.visualFilterCurrent()){this.onPresentationChanged();return;}
+    this.requestPresentation();
+  }
   private onDetailViewChanged(): void { if (this.pageVisible && this.selectedMedia) { this.onPresentationChanged(); } }
   private onDiscoverViewChanged(): void { if (this.pageVisible && !this.selectedMedia && this.tab==='discover') { this.requestPresentation(); } }
   private onSearchViewChanged(): void { if (this.searchActive()) { this.requestPresentation(); } }
@@ -2375,7 +2382,7 @@ struct Index {
       this.collectionStage='列表发布';
       const committed = await this.collectionRowsSource().submit(rows, rows.map((group: CollectionGroup) => group.key),
         rows.map((group: CollectionGroup) => this.collectionGroupKey(group)),differ,current);
-      if (committed && current() && this.collectionRowsSource().work.publishSummary(summary,this.collectionSummary)) { this.collectionSummary = summary; }
+      if (committed && current()) { this.collectionRowsSource().work.publishSummary(summary,this.collectionUi.summary);this.collectionPageOwner().summary(summary);this.publishCollectionSnapshot(); }
       if (committed && current()) { recovery.published();this.publishCollectionUi(this.collectionUi.recent,this.collectionUi.other,'',this.collectionUi.retrying);if(this.gridPendingSlot==='library'){this.gridPendingSlot='';}this.restoreScroll('library'); }
       return;
     }
@@ -2389,7 +2396,7 @@ struct Index {
       const summary: PageSummary = {key:this.movieDisplayKey(),total:prepared.length,page:this.movieProgressPage,pages:Math.max(1,Math.ceil(prepared.length/this.collectionPageSize))};
       const committed = await this.movieRowsSource.submit(rows, rows.map((row: PersonalLibraryRow) => row.media.id),
         rows.map((row: PersonalLibraryRow) => this.movieRowKey(row)),differ,current);
-      if (committed && current() && this.movieRowsSource.work.publishSummary(summary,this.movieSummary)) { this.movieSummary = summary; }
+      if (committed && current() && this.movieRowsSource.work.publishSummary(summary,this.progressUi.movie)) { this.progressOwner.summary('movie',summary);this.publishProgressUi(); }
       if (committed && current()) { this.restoreScroll('movie'); }
     } else {
       if (this.progressPrefs.sort==='userRating') { this.loadCollectionRatings(); }
@@ -2401,7 +2408,7 @@ struct Index {
       const summary: PageSummary = {key:this.showDisplayKey(),total:this.nextFiltered().length,page:Math.min(this.nextPage,pages),pages:pages};
       const committed = await this.showRows.submit(rows, rows.map((entry: ProgressEntry) => entry.key),
         rows.map((entry: ProgressEntry) => this.showRowKey(entry)),differ,current);
-      if (committed && current() && this.showRows.work.publishSummary(summary,this.showSummary)) { this.showSummary = summary; }
+      if (committed && current() && this.showRows.work.publishSummary(summary,this.progressUi.show)) { this.progressOwner.summary('show',summary);this.publishProgressUi(); }
       if (committed && current()) { this.restoreScroll('show'); }
     }
   }
@@ -3754,9 +3761,7 @@ struct Index {
     this.cancelCatalogRepair();
     this.showRows.replace([], [], []);
     this.movieRowsSource.replace([], [], []);
-    this.showSummary = {key:'',total:0,page:1,pages:1};
-    this.movieSummary = {key:'',total:0,page:1,pages:1};
-    this.collectionSummary = {key:'',total:0,page:1,pages:1};
+    this.progressOwner.resetUi();this.publishProgressUi();
     this.discoverRows.replace([],[],[]);
     this.setDiscoverSummary(0,1,0);
     this.discoverMemo.clear();
@@ -3980,7 +3985,7 @@ struct Index {
       this.nextShows = result.next;
       this.reloadProgressFlags();
       this.movieProgressPage = 1;
-      this.nextStatus = result.missing ? '部分剧集资料尚未补齐。' : '';
+      this.setNextStatus(result.missing ? '部分剧集资料尚未补齐。' : '');
       this.libraryEvidence = result.evidence;
       this.publishLocalCalendar(result);
       this.resetCollection();
@@ -3997,7 +4002,7 @@ struct Index {
       // Optional rating reads run outside the cloudBusy gate.
     } catch (error) {
       if (!this.displayCloud()) { this.clearCloud(); }
-      this.nextStatus=this.displayCloud()?'同步未完成，显示上次记录。':'个人库读取失败，请重试。';
+      this.setNextStatus(this.displayCloud()?'同步未完成，显示上次记录。':'个人库读取失败，请重试。');
       this.libraryNotice = '更新未完成，请重试。';
       this.cloudStatus = '读取未完成：' + safeSyncError(error as Error) + '；保留原记录。';
     } finally { this.cloudBusy = false; this.scheduleLazyRows(); }
@@ -4188,7 +4193,7 @@ struct Index {
       const flags = clearMoviePin(this.progressFlags, item.id);
       await settings.saveProgressFlags(scope, flags);
       if (scope === this.currentProgressScope()) { this.progressFlags = flags; }
-    } catch (error) { this.progressOptionStatus = '观看状态已保存，但取消置顶失败，请重试。'; }
+    } catch (error) { this.setProgressOptionStatus('观看状态已保存，但取消置顶失败，请重试。'); }
   }
 
   private async joinFollowed(item: Media): Promise<void> {
@@ -4965,7 +4970,7 @@ struct Index {
     this.projectionPending = true;
     this.resetCollection();
     if (!showId) { this.nextPage = 1; }
-    this.nextStatus = '观看记录已变化，正在更新进度。';
+    this.setNextStatus('观看记录已变化，正在更新进度。');
   }
 
   private async loadNextShows(): Promise<void> {
@@ -4976,7 +4981,7 @@ struct Index {
     const expected=this.hasAccount();
     const identity=traktAuth.cachedAccount(clientId);
     const currentIdentity=():boolean=>this.clientId===clientId && this.hasAccount()===expected && traktAuth.cachedAccount(clientId)===identity;
-    this.nextStatus = '正在读取本机追剧进度…';
+    this.setNextStatus('正在读取本机追剧进度…');
     try {
       if (expected && !this.displayCloud() && identity) {
         const cached=await store.readRemoteObservation(identity);
@@ -4990,7 +4995,7 @@ struct Index {
       }
       if (!currentIdentity()) { return; }
       const active=this.displayCloud(),uuid=this.cloudUuid;
-      if (expected && !active) { this.nextStatus='个人库尚无可验证缓存，请联网核对账户。'; return; }
+      if (expected && !active) { this.setNextStatus('个人库尚无可验证缓存，请联网核对账户。'); return; }
       const current=():boolean=>currentIdentity() && this.displayCloud()===active && this.cloudUuid===uuid;
       const result=await this.readLibraryProjection(store,active,uuid,clientId,false,false,current);
       if (!current()) { return; }
@@ -5003,12 +5008,12 @@ struct Index {
       this.resetCollection();
       await this.refreshEffectiveDetail();
       if (this.tab==='library' && this.collectionGrid && !this.selectedMedia) { this.loadCollectionPosters(); }
-      this.nextStatus=result.missing?'部分剧集资料尚未补齐。':'';
+      this.setNextStatus(result.missing?'部分剧集资料尚未补齐。':'');
       if (active && !this.cloudFresh) { this.libraryNotice='显示本账户上次已核对记录；尚未完成在线同步。'; }
     } catch (error) {
-      if (currentIdentity()) { this.nextStatus='进度读取失败，保留可读记录；请重试。'; }
+      if (currentIdentity()) { this.setNextStatus('进度读取失败，保留可读记录；请重试。'); }
     } finally {
-      if (this.nextStatus==='正在读取本机追剧进度…') { this.nextStatus='进度读取已结束，请刷新核对。'; }
+      if (currentIdentity()&&this.progressUi.status==='正在读取本机追剧进度…') { this.setNextStatus('进度读取已结束，请刷新核对。'); }
       this.localBusy=false; this.scheduleLazyRows();
     }
   }
@@ -5028,7 +5033,7 @@ struct Index {
     try {
       this.progressFlags = this.settings.loadProgressFlags(scope);
       this.progressFlagScope = scope;
-    } catch (error) { this.progressOptionStatus = '置顶与暂缓设置无法读取，未覆盖原记录。'; }
+    } catch (error) { this.setProgressOptionStatus('置顶与暂缓设置无法读取，未覆盖原记录。'); }
   }
 
   private async editProgressFlag(item: Media, kind: string): Promise<void> {
@@ -5048,8 +5053,8 @@ struct Index {
       this.progressFlags = flags;
       this.nextPage = 1;
       this.movieProgressPage = 1;
-      this.progressOptionStatus = '';
-    } catch (error) { this.progressOptionStatus = '设置保存失败，请重试。'; }
+      this.setProgressOptionStatus('');
+    } catch (error) { this.setProgressOptionStatus('设置保存失败，请重试。'); }
     finally { this.progressPrefsBusy = false; this.reloadProgressFlags(); }
   }
 
@@ -5069,17 +5074,17 @@ struct Index {
       filter: key === 'filter' ? value : this.nextFilter
     };
     if ((key === 'days' && !/^\d+$/.test(value.trim())) || !validProgress(next)) {
-      this.progressOptionStatus = '请输入有效的非负整数天数。'; return;
+      this.setProgressOptionStatus('请输入有效的非负整数天数。'); return;
     }
     this.progressPrefsBusy = true;
     try {
       await settings.saveProgress(next);
       this.progressPrefs = next;
       this.progressDaysInput = next.days.toString();
-      this.progressOptionStatus = '';
+      this.setProgressOptionStatus('');
       this.nextFilter = effectiveProgressFilter(next);
       this.nextPage = 1;
-    } catch (error) { this.progressOptionStatus = '设置保存失败，请重试。'; }
+    } catch (error) { this.setProgressOptionStatus('设置保存失败，请重试。'); }
     finally { this.progressPrefsBusy = false; this.reloadProgressFlags(); }
   }
 
@@ -5182,7 +5187,7 @@ struct Index {
       this.candidateMemo.put(businessKey,candidates,now,this.candidateExpiry);
       this.scheduleCandidateWake(output.expiry);
     } catch (error) {
-      if (current()) { this.candidateFailureKey=businessKey; this.nextStatus='下一集计算暂不可用，请刷新。'; }
+      if (current()) { this.candidateFailureKey=businessKey; this.setNextStatus('下一集计算暂不可用，请刷新。'); }
     } finally {
       if (this.sortJobs.finish('show-candidates',token) && this.pageVisible) { this.sortedViewRevision++; this.requestPresentation(); }
     }
@@ -5259,7 +5264,7 @@ struct Index {
     const scope=this.watchScope(),token=this.watchSelection.begin(scope);
     const apply=(at:number):void=>{
       if(!this.pageVisible||!this.watchSelection.consume(this.watchScope(),token)){return;}
-      if(!validWatchTime(at,Date.now())){this.progressOptionStatus='观看时间无效或尚未到达。';return;}
+      if(!validWatchTime(at,Date.now())){this.setProgressOptionStatus('观看时间无效或尚未到达。');return;}
       commit(at);
     };
     if(this.progressWatchMode==='now'){apply(Date.now());return;}
@@ -5270,20 +5275,20 @@ struct Index {
         {title:'自定义日期与时间',action:()=>{
           if(!this.watchSelection.current(this.watchScope(),token)){return;}
           try{this.getUIContext().showDatePickerDialog({selected:new Date(),end:new Date(),showTime:true,useMilitaryTime:true,onDateAccept:(value:Date)=>{apply(value.getTime());},onCancel:()=>{if(this.watchSelection.current(this.watchScope(),token)){this.watchSelection.clear();}}});}
-          catch(error){this.watchSelection.clear();this.progressOptionStatus='日期选择器无法打开。';}
+          catch(error){this.watchSelection.clear();this.setProgressOptionStatus('日期选择器无法打开。');}
         }}
       ];
       if(released){choices.push({title:'上映日 · '+new Date(released).toLocaleString(),action:()=>{apply(released);}});}
       this.getUIContext().showActionSheet({title:'观看日期',message:'确认实际观看时间',alignment:DialogAlignment.Bottom,autoCancel:true,sheets:choices,cancel:()=>{if(this.watchSelection.current(this.watchScope(),token)){this.watchSelection.clear();}}});
-    }catch(error){this.watchSelection.clear();this.progressOptionStatus='观看日期选择无法打开，未写入记录。';}
+    }catch(error){this.watchSelection.clear();this.setProgressOptionStatus('观看日期选择无法打开，未写入记录。');}
   }
   private async toggleWatchMode():Promise<void>{
     const next=this.progressWatchMode==='ask'?'now':'ask';
-    try{await this.settings?.saveProgressWatchMode(next);this.progressWatchMode=next;}catch(error){this.progressOptionStatus='观看日期设置保存失败。';}
+    try{await this.settings?.saveProgressWatchMode(next);this.progressWatchMode=next;}catch(error){this.setProgressOptionStatus('观看日期设置保存失败。');}
   }
   private async toggleEpisodeHidden():Promise<void>{
     const next=!this.progressEpisodeHidden;
-    try{await this.settings?.saveProgressEpisodeHidden(next);this.progressEpisodeHidden=next;this.requestPresentation(false);}catch(error){this.progressOptionStatus='剧透设置保存失败。';}
+    try{await this.settings?.saveProgressEpisodeHidden(next);this.progressEpisodeHidden=next;this.requestPresentation(false);}catch(error){this.setProgressOptionStatus('剧透设置保存失败。');}
   }
   private progressEpisodeLabel(row:ProgressRow):string{
     return collectionSpoilerText(this.displayEpisode(row.media,row.episode.season,row.episode.id,row.episode.title),this.progressEpisodeHidden,this.progressRevealed.has(this.progressRevealKey(row,'title')));
@@ -5303,7 +5308,7 @@ struct Index {
     try{if(field==='rating'){const value=!this.progressRatingHidden;await this.settings?.saveProgressRatingHidden(value);this.progressRatingHidden=value;}
       else{const value=!this.progressTapReveal;await this.settings?.saveProgressTapReveal(value);this.progressTapReveal=value;}
       this.progressRevealed.clear();this.requestPresentation(false);
-    }catch(error){this.progressOptionStatus='剧透设置保存失败。';}
+    }catch(error){this.setProgressOptionStatus('剧透设置保存失败。');}
   }
   private async markNext(row: ProgressRow,watchedAt:number=Date.now()): Promise<void> {
     if(!validWatchTime(watchedAt,Date.now())){return;}
@@ -5346,7 +5351,7 @@ struct Index {
       for (const season of effective.state.seasons) {
         if (season.episodes.some((ep: LocalEpisodeState) => ep.episode.id === row.episode.id && !ep.watched)) { unwatched = true; }
       }
-      if (!unwatched) { this.nextStatus = '该集已看，正在更新推荐。'; this.requestProjection(); return; }
+      if (!unwatched) { this.setNextStatus('该集已看，正在更新推荐。'); this.requestProjection(); return; }
       if (signedIn && await store.boundAccount() !== uuid) { throw new Error('Account mismatch'); }
       if (!current() || !this.validateNextTarget(row)) { return; }
       this.invalidateSync();
@@ -5356,9 +5361,9 @@ struct Index {
       this.invalidateNextShows(row.media.id);
       this.requestProjection();
       await this.reloadQueue();
-      this.nextStatus = '观看状态已更新。';
+      this.setNextStatus('观看状态已更新。');
     } catch (error) {
-      this.nextStatus = '未能完成观看操作，请刷新后核对。';
+      this.setNextStatus('未能完成观看操作，请刷新后核对。');
       this.requestProjection();
     } finally { this.localBusy = false; }
     if (saved && auto && this.autoActive()) { this.requestRecovery(); }
@@ -5784,7 +5789,7 @@ struct Index {
           if (this.presentationStatus) { Text(this.presentationStatus).fontSize(12).width('100%') }
           if (this.repairStatus) { Text(this.repairStatus).fontSize(12).width('100%') }
       this.librarySyncNotice()
-      if (this.nextStatus && this.nextStatus!=='观看状态已更新。' && !this.localBusy && !this.cloudBusy) { Text(this.nextStatus).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%') }
+      if (this.progressUi.status && this.progressUi.status!=='观看状态已更新。' && !this.localBusy && !this.cloudBusy) { Text(this.progressUi.status).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%') }
       Row({ space: 4 }) {
         this.nextFilterButton('全部', 'all')
         if (this.progressPrefs.days > 0) { this.nextFilterButton('待播', 'upcoming') }
@@ -5797,9 +5802,9 @@ struct Index {
       }
       if (this.hasAccount() && !this.displayCloud() && !this.authBusy && !this.localBusy && !this.cloudBusy) {
         Text('个人库暂不可用，请重试账户核对。').fontSize(13).width('100%')
-      } else if (this.showSummary.key === this.showDisplayKey()) {
-        Text('符合条件 ' + this.showSummary.total + ' 部').fontSize(13).width('100%')
-        if (!this.showSummary.total && !this.cloudBusy && !this.localBusy) { Text('暂无符合条件的下一集。').fontSize(14).width('100%') }
+      } else if (this.progressUi.show.key === this.showDisplayKey()) {
+        Text('符合条件 ' + this.progressUi.show.total + ' 部').fontSize(13).width('100%')
+        if (!this.progressUi.show.total && !this.cloudBusy && !this.localBusy) { Text('暂无符合条件的下一集。').fontSize(14).width('100%') }
       } else { Row({space:8}) { LoadingProgress().width(24).height(24); Text('正在更新列表…').fontSize(13) }.width('100%').justifyContent(FlexAlign.Center) }
         }.width('100%')
       }
@@ -6090,9 +6095,9 @@ struct Index {
       this.movieProgressOptions = options;
       this.movieRandomSeed = Date.now();
       this.movieProgressPage = 1;
-      this.progressOptionStatus = '';
+      this.setProgressOptionStatus('');
       this.requestPresentation();
-    } catch (error) { this.progressOptionStatus = '电影排序保存失败。'; }
+    } catch (error) { this.setProgressOptionStatus('电影排序保存失败。'); }
     finally { this.progressPrefsBusy = false; this.reloadProgressFlags(); }
   }
 
@@ -6134,15 +6139,15 @@ struct Index {
         if (this.calendarStatus) { Text(this.calendarStatus).fontSize(12).width('100%') }
         if(this.progressSearchOpen||this.movieProgressQuery){TextInput({ placeholder: '筛选电影', text: this.movieProgressQuery }).height(40)
           .onChange((value: string) => { this.movieProgressQuery = value; this.movieProgressPage = 1; })}
-        if (this.progressOptionStatus) { Text(this.progressOptionStatus).fontSize(12).width('100%') }
+        if (this.progressUi.optionStatus) { Text(this.progressUi.optionStatus).fontSize(12).width('100%') }
         if (!this.movieCalendarCurrent()) {
           Text('上映资料尚未就绪，请刷新。').fontSize(13).width('100%')
         } else {
           if (this.movieProgressOptions.sort === 'userRating' && this.movieCalendarData?.ratingsComplete !== true) {
             Text('个人评分按需读取中或暂不可用；保留其他排序及观看功能。').fontSize(12).width('100%')
           }
-          if (this.movieSummary.key !== this.movieDisplayKey()) { Text('正在更新列表…').fontSize(13).width('100%') }
-          else if (!this.movieSummary.total) { Text('暂无符合上映日期或年份条件的待看电影。').fontSize(13).width('100%') }
+          if (this.progressUi.movie.key !== this.movieDisplayKey()) { Text('正在更新列表…').fontSize(13).width('100%') }
+          else if (!this.progressUi.movie.total) { Text('暂无符合上映日期或年份条件的待看电影。').fontSize(13).width('100%') }
         }
       }
         }.width('100%')
@@ -6195,7 +6200,7 @@ struct Index {
 
           }
           QuietAction({label:this.progressWatchMode==='ask'?'观看日期：每次询问':'观看日期：现在',onTap:()=>{if(this.visualFilterCurrent()){this.toggleWatchMode();}}})
-          if(this.progressOptionStatus){Text(this.progressOptionStatus).fontSize(12).width('100%')}
+          if(this.progressUi.optionStatus){Text(this.progressUi.optionStatus).fontSize(12).width('100%')}
           Button('完成').width('100%').height(40).onClick(()=>{this.closeVisualFilters();})
         }
       }.width('100%').padding(16)
@@ -6220,7 +6225,7 @@ struct Index {
           QuietAction({label:this.localBusy||this.cloudBusy?'更新中…':'刷新',available:this.mediaMode==='movie'?(!this.calendarBusy&&!this.cloudBusy&&!this.syncBusy&&!this.saving):(this.episodeReady&&!this.localBusy&&!this.cloudBusy&&!this.syncBusy&&!this.backupBusy),onTap:()=>{if(this.mediaMode==='movie'){this.refreshPage();}else if(this.signedIn){this.requestObservation();}else{this.loadNextShows();}}})
           QuietAction({label:'同步',onTap:()=>{this.navigate('account');}})
         }.width('100%')
-        if(this.progressOptionStatus){Text(this.progressOptionStatus).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')}
+        if(this.progressUi.optionStatus){Text(this.progressUi.optionStatus).fontSize(12).fontColor($r('app.color.showly_secondary')).width('100%')}
       }
     }.width('100%')
   }
@@ -6276,7 +6281,7 @@ struct Index {
   private async refreshPage(): Promise<void> {
     this.candidateFailureKey='';
     if(this.tab==='library'){this.collectionRecovery().refresh();this.publishCollectionUi(this.collectionUi.recent,this.collectionUi.other,'',this.collectionUi.retrying);}
-    if (this.tab === 'library' || (this.tab==='progress' && this.mediaMode==='show' && this.progressPrefs.sort==='userRating')) { this.showRatingRequest.reset();this.collectionRatingStatus='';this.collectionRatingKey = ''; this.collectionRatings = []; }
+    if ((this.tab === 'library' && this.mediaMode==='show') || (this.tab==='progress' && this.mediaMode==='show' && this.progressPrefs.sort==='userRating')) { this.showRatingRequest.reset();this.collectionRatingStatus='';this.collectionRatingKey = ''; this.collectionRatings = []; }
     if (this.mediaMode === 'movie') {
       this.movieRatingRequest.reset();this.movieCollectionRatingStatus='';
       this.movieRatingKey = '';
@@ -6851,9 +6856,9 @@ struct Index {
       }
       if(this.collectionUi.error){
         Row({space:8}){Text(this.collectionUi.error).fontSize(12).layoutWeight(1);Button(this.collectionUi.retrying?'重试中…':'重试').fontSize(12).height(32).backgroundColor($r('app.color.showly_accent')).fontColor($r('app.color.showly_on_accent')).enabled(!this.collectionUi.retrying).onClick(()=>{this.retryCollectionDisplay();})}.width('100%')
-      } else if (this.collectionSummary.key === this.collectionDisplayKey()) {
-        if (!this.collectionSummary.total && !this.cloudBusy && !this.localBusy) { Text(collectionEmptyText(this.collectionHasFilters(),this.collectionFilter)).fontSize(14).width('100%').textAlign(TextAlign.Center).padding(16) }
-        Text('共 ' + this.collectionSummary.total + ' 部').fontSize(14)
+      } else if (this.collectionUi.summary.key === this.collectionDisplayKey()) {
+        if (!this.collectionUi.summary.total && !this.cloudBusy && !this.localBusy) { Text(collectionEmptyText(this.collectionHasFilters(),this.collectionFilter)).fontSize(14).width('100%').textAlign(TextAlign.Center).padding(16) }
+        Text('共 ' + this.collectionUi.summary.total + ' 部').fontSize(14)
       } else { Row({space:8}){LoadingProgress().width(24).height(24).color($r('app.color.showly_accent'));Text('正在更新列表…').fontSize(13)}.width('100%').justifyContent(FlexAlign.Center) }
       if(this.collectionGrid&&this.collectionBusy){Text('加载中…').fontSize(12)}
       if (this.collectionGrid && this.collectionStatus) { Text(this.collectionStatus).fontSize(12) }
@@ -7682,7 +7687,7 @@ struct Index {
         CompactSectionTitle({label:'平板收藏列表列数'})
         Row({space:4}){ForEach([1,2],(value:number)=>{FilterChip({label:value.toString()+' 列',selected:this.tabletColumns===value,onSelect:()=>{this.changeTabletColumns(value);}})},(value:number)=>value.toString())}.width('100%')
         QuietAction({label:this.progressWatchMode==='ask'?'观看日期：每次询问':'观看日期：现在',onTap:()=>{this.toggleWatchMode();}})
-        if(this.progressOptionStatus){Text(this.progressOptionStatus).fontSize(12).width('100%')}
+        if(this.progressUi.optionStatus){Text(this.progressUi.optionStatus).fontSize(12).width('100%')}
       }else if(this.settingsSection==='appearance'){
             CompactSectionTitle({label:'外观'})
             Row({ space: 8 }) {
@@ -7698,7 +7703,7 @@ struct Index {
         FilterChip({label:'隐藏评分',selected:this.progressRatingHidden,onSelect:()=>{this.toggleProgressSpoiler('rating');}})
         FilterChip({label:'点击揭示',selected:this.progressTapReveal,onSelect:()=>{this.toggleProgressSpoiler('reveal');}})
         Text('影视简介及收藏剧透偏好仍在对应页面设置。').fontSize(12).width('100%')
-        if(this.progressOptionStatus){Text(this.progressOptionStatus).fontSize(12).width('100%')}
+        if(this.progressUi.optionStatus){Text(this.progressUi.optionStatus).fontSize(12).width('100%')}
       }else if(this.settingsSection==='playback'){
             WatchSettings({options:this.watchOptions,onChange:(value:WatchOptions)=>{this.watchOptions=value;},onCredential:(version:number)=>{this.watchCredentialVersion=version;}})
 

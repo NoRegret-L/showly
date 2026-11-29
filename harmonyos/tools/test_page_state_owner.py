@@ -11,16 +11,39 @@ with tempfile.TemporaryDirectory() as tmp:
 interface DataChangeListener { onDataReloaded():void; onDataAdd(i:number):void; onDataDelete(i:number):void; onDataMove(i:number,j:number):void; onDataChange(i:number):void; }
 interface IDataSource { totalCount():number; getData(i:number):unknown; registerDataChangeListener(l:DataChangeListener):void; unregisterDataChangeListener(l:DataChangeListener):void; }
 """)
-    subprocess.run(["tsc","--strict","--target","ES2020","--module","commonjs","arkui.d.ts","PageStateOwner.ts","CollectionViewOwner.ts","VisualFilters.ts","BrowsePageOwner.ts"],cwd=work,check=True)
+    subprocess.run(["tsc","--strict","--target","ES2020","--module","commonjs","arkui.d.ts","PageStateOwner.ts","CollectionViewOwner.ts","VisualFilters.ts","BrowsePageOwner.ts","PersonalPageOwner.ts"],cwd=work,check=True)
     (work/"test.cjs").write_text("""
 const assert=require('node:assert/strict');
 const {PageStateOwner,PageWorkSet,PageSortJobs}=require('./PageStateOwner');
 const {planListDiff}=require('./ListDiff');
 const {DiscoverPageOwner,SearchPageOwner}=require('./BrowsePageOwner');
+const {ProgressPageOwner,CollectionPageOwner}=require('./PersonalPageOwner');
 const {CollectionViewOwner,COLLECTION_NETWORK_GROUPS,COLLECTION_GENRES,toggleCollectionSelection,CollectionDependencyVersions,CollectionMetadataVersions,CollectionRatingRequest,CollectionRecoveryOwner,emptyCollectionUi,collectionUiNext,collectionSpoilerText,progressRatingSpoilerText,COLLECTION_RECENT_AMOUNTS,validCollectionRecentAmount,collectionEmptyText}=require('./CollectionViewOwner');
 const {ConsumerReadFlight}=require('./ReadFlight');
 const {visualFilterAllowed,visualFilterMatches,filterDraftToggle,discoverGenreLabel}=require('./VisualFilters');
 (async()=>{
+ const personal=new ProgressPageOwner(),shows=new CollectionPageOwner(),movies=new CollectionPageOwner();
+ const registry=new PageWorkSet();registry.register('show',personal.showRows.work);registry.register('movie',personal.movieRows.work);registry.register('libraryShow',shows.rows.work);registry.register('libraryMovie',movies.rows.work);
+ for(const size of [393,10000]){
+  const members=Array.from({length:size},(_,i)=>({media:{id:'show:'+i,kind:'show',title:'Title '+i,year:2020,watched:false},watched:false,queued:true}));
+  for(let i=0;i<100;i++){
+   personal.resetUi();shows.releaseDerived();movies.releaseDerived();
+   registry.transition('show','progress:show','account-A');
+   const ticket=personal.showRows.work.begin(), unrelated=personal.movieRows.work.begin();
+   const initial=personal.snapshot(),movie=initial.movie;
+   const summary={key:'scope:'+i,total:size,page:1,pages:1};personal.summary('show',summary);
+   assert.strictEqual(personal.snapshot().movie,movie);assert.equal(initial.show.total,0);
+   const published=personal.snapshot();personal.summary('show',{...summary});assert.strictEqual(personal.snapshot(),published);
+   registry.transition('libraryShow','library:show','account-A');assert(!personal.showRows.work.current(ticket));assert(personal.movieRows.work.current(unrelated));
+   const movieUi=movies.snapshot(),prior=shows.snapshot();shows.publish(members,false,'',false);shows.summary(summary);
+   assert.strictEqual(movies.snapshot(),movieUi);assert.equal(prior.recent.length,0);
+   const stable=shows.snapshot();shows.publish(members,false,'',false);shows.summary({...summary});assert.strictEqual(shows.snapshot(),stable);
+   shows.recovery.activate('account-A:show');const retry=shows.recovery.beginRetry('account-A:show');assert(retry);
+   shows.releaseDerived();assert(!shows.recovery.current('account-A:show',retry));assert.equal(shows.snapshot().recent.length,0);
+   registry.transition('libraryMovie','library:movie','account-B');assert(!personal.movieRows.work.current(unrelated));
+  }
+ }
+ console.log('Build114 personal owners: 393/10k, 200 scope cycles, independent summaries, header publication equality, route cancellation, retry invalidation and account reset passed (host)');
  const discover=new DiscoverPageOwner(),search=new SearchPageOwner();
  for(const size of [393,10000]){
   const feed={fetchedAt:1,items:Array.from({length:size},(_,i)=>({media:{id:'show:'+i,kind:'show',title:'title'+i,year:2020,watched:false},posterUrls:[],posterUri:'',rating:0}))};
@@ -244,7 +267,9 @@ const {visualFilterAllowed,visualFilterMatches,filterDraftToggle,discoverGenreLa
 """)
     subprocess.run(["node","test.cjs"],cwd=work,check=True)
 page=(root/"pages"/"Index.ets").read_text()
-assert page.count("new PageStateOwner<")==9
+personal=(root/"model"/"PersonalPageOwner.ets").read_text()
+assert page.count("new PageStateOwner<")==5 and personal.count("new PageStateOwner<")==3
+assert page.count("new CollectionPageOwner()")==2 # two independent collection sources
 assert "this.pageWorks.observe(" in page
 assert "work.current(ticket)" in page
 assert "this.activePresentationRoute()" in page
@@ -255,7 +280,8 @@ print("Page state ownership integration and sync guards passed")
 
 # ArkTS requires a common nominal type across the owner and observed state.
 assert "interface DisplaySummary" not in page
-assert page.count("Summary: PageSummary =")==4
+assert page.count("Summary: PageSummary =")==1
+assert "@State progressUi:ProgressPageSnapshot" in page and "@State collectionUi:CollectionPageSnapshot" in page
 assert page.count("const summary: PageSummary =")==4
 
 assert "this.pageWorks.transition(this.pageOwnerSlot(),route,account)" in page
@@ -331,7 +357,7 @@ assert "this.collectionStatusLabel()" in page
 assert "LoadingProgress().width(24).height(24)" in page
 
 assert "this.collectionUi:CollectionUiSnapshot" not in page # state is declared without this
-assert "@State collectionUi:CollectionUiSnapshot" in page
+assert "@State collectionUi:CollectionPageSnapshot" in page
 assert "this.collectionRecoveryScope()===scope" in page
 fanart=(root/"data"/"CollectionFanart.ets").read_text()
 assert "signal,'fanart'" in fanart and "settings?.loadFanartUrls(item.id)" in fanart
@@ -348,3 +374,8 @@ assert "this.searchOwner.beginLocal()" in page and "this.searchOwner.finishLocal
 assert "this.discoverOwner.acceptFeed(key,feed)" in page and "if(!accepted){this.refreshSearchLocal();}" in page
 assert "this.searchHistoryGeneration.cancel();this.invalidateSearchLocal();" in page
 assert "private onDiscoverViewChanged(): void { if (this.pageVisible && !this.selectedMedia && this.tab==='discover') { this.requestPresentation(); } }" in page
+
+assert "this.progressOwner.summary('show',summary)" in page and "this.progressOwner.summary('movie',summary)" in page
+assert "this.collectionPageOwner().summary(summary)" in page
+assert "this.showCollectionOwner.releaseDerived()" in page and "this.movieCollectionOwner.releaseDerived()" in page
+assert "this.activePresentationRoute()!==this.presentationRoute" in page and "this.refreshPersonalView();" in page

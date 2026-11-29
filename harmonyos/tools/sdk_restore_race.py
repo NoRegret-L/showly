@@ -11,19 +11,31 @@ set -euo pipefail
 [[ "$PIN_KEY" =~ ^closure-6\.1\.1\.280-Linux-X64-([a-f0-9]{40})-([0-9]+)-([0-9]+)$ ]]
 source=${BASH_REMATCH[1]}; run=${BASH_REMATCH[2]}; attempt=${BASH_REMATCH[3]}
 gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$source" --arg repo "$GITHUB_REPOSITORY" --argjson attempt "$attempt" '.conclusion=="success" and .head_sha==$sha and .head_repository.full_name==$repo and .run_attempt==$attempt and .path==".github/workflows/harmonyos-sdk-closure-probe.yml"' >/dev/null
+start=$(date +%s%N)
 gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "sdk-portable-$source-$attempt" --dir .
+echo "SDK portable transfer nanoseconds=$(( $(date +%s%N)-start ))"
+start=$(date +%s%N)
 printf '%s  %s\n' "$PIN_SHA" closure-sdk.tar.zst | sha256sum -c -
+echo "SDK portable verify nanoseconds=$(( $(date +%s%N)-start ))"
+start=$(date +%s%N)
 zstd -dc closure-sdk.tar.zst | tar -xf -
+echo "SDK portable extract nanoseconds=$(( $(date +%s%N)-start ))"
 ''',
 "full":r'''
 set -euo pipefail
 file=ohos-sdk-linux-amd64.tar.gz
+start=$(date +%s%N)
 gh release download 6.1.1.280 --repo ErBWs/ohos-sdk --pattern "$file.a?" --pattern "$file.sha256"
+echo "SDK full transfer nanoseconds=$(( $(date +%s%N)-start ))"
+start=$(date +%s%N)
 digest="$(awk 'NR==1 {print $1}' "$file.sha256")"
 [[ "$digest" =~ ^[a-fA-F0-9]{64}$ ]]
 actual="$(cat "$file.aa" "$file.ab" | sha256sum | cut -d' ' -f1)"
 [[ "$actual" == "$digest" ]]
+echo "SDK full verify nanoseconds=$(( $(date +%s%N)-start ))"
+start=$(date +%s%N)
 cat "$file.aa" "$file.ab" | pigz -dc | tar -xf -
+echo "SDK full extract nanoseconds=$(( $(date +%s%N)-start ))"
 '''
 }
 start=time.monotonic()

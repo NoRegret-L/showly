@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.noregret.showly.harmony",
     "vendor": "NoRegret-L",
-    "versionCode": 113,
-    "versionName": "0.9.3.89",
+    "versionCode": 114,
+    "versionName": "0.9.3.90",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

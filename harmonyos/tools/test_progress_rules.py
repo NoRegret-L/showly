@@ -103,7 +103,17 @@ assert.equal(progressPage(progressEntries(sections),2,3)[0].key,'header:upcoming
 assert.deepEqual(progressRows([source,heldSource,futureSource,pinnedSource],p,flags,now,'both','').map(x=>x.group),['upcoming','hold']);
 assert.equal(effectiveProgressFilter({...p,days:0,filter:'both'}),'hold');
 assert.deepEqual(toggleProgressFlag([], 'show:999','hold'),[{id:'show:999',pinned:false,held:true}]);
-console.log('Upstream progress behavior fixtures passed');
+// Android EpisodesDao excludes season 0 from next, last-watched and counts.
+const special={...source.episodes[0],episode:{...source.episodes[0].episode,id:987654,season:0,number:1},watched:true,watchedAt:now};
+for(const strategy of ['oldest','last'])for(const count of ['aired','all']){
+ const prefs={...p,strategy,count};
+ const normal=selectProgress(source,prefs,[],now);
+ const mixed=selectProgress({...source,episodes:[special,...source.episodes]},prefs,[],now);
+ assert.deepEqual(mixed,normal);
+ const only=selectProgress({...source,episodes:[{...special,watched:false}]},prefs,[],now);assert.equal(only,undefined);
+}
+assert.deepEqual(toggleProgressFlag(toggleProgressFlag([],media.id,'hold'),media.id,'pin'),[{id:media.id,pinned:true,held:false}]);
+console.log('Upstream progress behavior fixtures passed; season-zero exclusion, both count strategies and pin/hold exclusivity passed');
 """,encoding="utf-8")
     subprocess.run(["node","test.cjs"],cwd=work,check=True)
 source=(root/"pages"/"Index.ets").read_text()
