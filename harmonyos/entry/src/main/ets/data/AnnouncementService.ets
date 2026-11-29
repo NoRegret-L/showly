@@ -57,7 +57,7 @@ export class AnnouncementService{
     const retained=new Set<string>(),used=new Set<number>();
     // All reminders belong to this dedicated app subsystem. Unknown or
     // stale records are removed rather than adopted into another account.
-    const now=Date.now(),uncertain=new Set<string>(plan.uncertainIds??[]),excluded=new Set<string>(plan.excludedIds??[]);
+    const now=Date.now(),uncertain=new Set<string>(plan.uncertainIds??[]),excluded=new Set<string>(plan.excludedIds??[]),members=new Set<string>(plan.memberIds??[]);
     for(const info of native){
      if(token!==this.revision){break;}
      const key=info.reminderReq.groupId??'';
@@ -66,12 +66,12 @@ export class AnnouncementService{
      // Never race a due notification's delivery by canceling it merely
      // because the next candidate has become eligible. Explicit disable or
      // account removal still cancels this subsystem's native records.
-     if(identity.scope===plan.scope&&identity.at<=now&&(identity.id.startsWith('show:')?opts.episodes:opts.movies)&&!excluded.has(identity.id)&&(!!opts.rich||info.reminderReq.title==='Showly 影视提醒')){used.add(info.reminderReq.notificationId??0);continue;}
+     if(identity.scope===plan.scope&&identity.at<=now&&(identity.id.startsWith('show:')?opts.episodes:opts.movies)&&!excluded.has(identity.id)&&(!plan.memberIds||members.has(identity.id))&&(!!opts.rich||info.reminderReq.title==='Showly 影视提醒')){used.add(info.reminderReq.notificationId??0);continue;}
      const row=desired.get(key),uri=row?announcementUri(plan.scope,row.media.id,row.season):'';
      const expectedTitle=row&&opts.rich?row.title:'Showly 影视提醒';
      const expectedContent=row&&opts.rich?row.content:'有影视播出或上映，请打开应用查看提醒计划。';
      const exact=!!row&&info.reminderReq.title===expectedTitle&&info.reminderReq.content===expectedContent&&info.reminderReq.wantAgent?.uri===uri;
-     const preserve=!row&&preserveNative(plan,opts,key,now,uncertain,excluded)&&(!!opts.rich||info.reminderReq.title==='Showly 影视提醒');
+     const preserve=!row&&preserveNative(plan,opts,key,now,uncertain,excluded,members)&&(!!opts.rich||info.reminderReq.title==='Showly 影视提醒');
      if(retained.has(key)||(!exact&&!preserve)){await reminderAgentManager.cancelReminder(info.reminderId);}
      else{retained.add(key);used.add(info.reminderReq.notificationId??0);count++;}
     }

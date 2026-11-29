@@ -103,7 +103,7 @@ assert "this.candidateIndex.plan(inputs,this.progressPrefs,now)" in progress
 assert "inputs:plan.pending" in progress
 assert "const items = this.visibleDiscover()" in page and "LazyForEach(this.discoverRows" in page
 assert "this.isHidden(row.media) || !movie" in page
-assert "await this.recordTitleDates(dateScope, beforeDates, changes)" in page
+assert "await this.recordTitleDates(dateScope, beforeDates, changes,localMemberId)" in page
 assert "transitionCollectionDates(this.collectionState" in page
 assert "this.settings.loadCollectionOptions(this.mediaMode,this.collectionFilter)" in page
 assert "'collection_state:' + scope" in settings

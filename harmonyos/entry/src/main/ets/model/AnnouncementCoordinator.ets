@@ -26,8 +26,9 @@ export function registryIdentity(key:string):RegistryIdentity|undefined{
  if(!id){return undefined;}return {scope:parts[1],id:id,at:parts[3]};
  }catch(error){return undefined;}
 }
-export function preserveNative(plan:AnnouncementSnapshot,options:AnnouncementOptions,key:string,now:number,unknown?:Set<string>,excluded?:Set<string>):boolean{
+export function preserveNative(plan:AnnouncementSnapshot,options:AnnouncementOptions,key:string,now:number,unknown?:Set<string>,excluded?:Set<string>,members?:Set<string>):boolean{
  const prior=registryIdentity(key);if(!prior||!plan.scope||prior.scope!==plan.scope||prior.at<=now){return false;}
+ if(plan.memberIds&&!(members?members.has(prior.id):plan.memberIds.includes(prior.id))){return false;}
  if(excluded?excluded.has(prior.id):(plan.excludedIds??[]).includes(prior.id)){return false;}
  const show=prior.id.startsWith('show:');if(show&&!options.episodes||!show&&!options.movies){return false;}
  return !!(show?plan.preserveShows:plan.preserveMovies)||(unknown?unknown.has(prior.id):(plan.uncertainIds??[]).includes(prior.id));
@@ -45,12 +46,13 @@ export class AnnouncementCoordinator{
   const shows=new Map<string,CalendarSource>(),movies=new Map<string,PersonalMovie>();
   if(sources.showsReady){for(const source of sources.shows){shows.set(source.media.id,source);}}
   if(sources.moviesReady){for(const source of sources.movies){movies.set(source.media.id,source);}}
-  const si:AnnouncementInput[]=[],mi:AnnouncementInput[]=[],unknown:string[]=[],excluded:string[]=[];
+  const si:AnnouncementInput[]=[],mi:AnnouncementInput[]=[],unknown:string[]=[],excluded:string[]=[],members:string[]=[];
   const preserveShows=options.episodes&&!sources.showsReady,preserveMovies=options.movies&&!sources.moviesReady;
   if(scope){for(const member of sources.members){
    const m=member.media;if(!/^(show|movie):[1-9][0-9]*$/.test(m.id)){continue;}
    const movie=m.kind==='movie',tracked=hasTrackingEvidence(member),hold=held(m),hide=hidden(m);
    if(hide||(movie?!options.movies||!member.queued:!options.episodes||(!tracked&&!member.queued)||tracked&&hold)){excluded.push(m.id);continue;}
+   members.push(m.id);
    if(movie?preserveMovies:preserveShows){continue;}
    const source=shows.get(m.id),meta=movies.get(m.id);
    const date=movie?(meta&&!meta.dateUncertain?meta.released:''):release(m);
@@ -61,10 +63,10 @@ export class AnnouncementCoordinator{
   const showOptions:AnnouncementOptions={episodes:options.episodes,movies:false,delay:options.delay};
   const movieOptions:AnnouncementOptions={episodes:false,movies:options.movies,delay:0};
   const a=this.shows.update(scope,showOptions,si,now),b=this.movies.update(scope,movieOptions,mi,now);
-  unknown.sort();excluded.sort();const key=JSON.stringify([scope,a.revision,b.revision,preserveShows,preserveMovies,unknown,excluded]);
+  unknown.sort();excluded.sort();members.sort();const key=JSON.stringify([scope,a.revision,b.revision,preserveShows,preserveMovies,unknown,excluded,members]);
   if(key===this.key){return this.value;}this.key=key;
   const rows=a.rows.concat(b.rows).sort((x:Announcement,y:Announcement)=>x.at-y.at||x.key.localeCompare(y.key));
-  this.value={scope:scope,revision:this.value.revision+1,rows:rows,preserveShows:preserveShows,preserveMovies:preserveMovies,uncertainIds:unknown,excludedIds:excluded};
+  this.value={scope:scope,revision:this.value.revision+1,rows:rows,preserveShows:preserveShows,preserveMovies:preserveMovies,uncertainIds:unknown,excludedIds:excluded,memberIds:members};
   return this.value;
  }
 }

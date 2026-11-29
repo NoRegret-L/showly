@@ -149,6 +149,21 @@ export class MediaStore {
     if (JSON.stringify(verified) !== JSON.stringify(records)) { throw new Error('Media write verification failed'); }
     return verified;
   }
+  // Local membership-only transaction. Compare the captured authoritative
+  // snapshot before replacing it; no title intent or remote operation is written.
+  async saveLocalMembership(records:MediaRecord[],expected:MediaRecord[]):Promise<MediaRecord[]>{
+    validateMediaRecords(records);validateMediaRecords(expected);
+    const snapshot:MediaSnapshot={schema:2,records:records};const payload=JSON.stringify(snapshot);
+    const tx=await this.db.createTransaction();
+    try{
+      const prior=await tx.querySql('SELECT payload FROM media_snapshot WHERE slot=1');
+      try{if(!prior.goToFirstRow()){throw new Error('Missing media snapshot');}const old=JSON.parse(prior.getString(0)) as MediaSnapshot;if(old.schema!==2||JSON.stringify(old.records)!==JSON.stringify(expected)){throw new Error('Membership snapshot changed');}}finally{prior.close();}
+      await tx.execute('UPDATE media_snapshot SET payload=? WHERE slot=1',[payload]);
+      const rows=await tx.querySql('SELECT payload FROM media_snapshot WHERE slot=1');
+      try{if(!rows.goToFirstRow()||rows.getString(0)!==payload){throw new Error('Membership verification failed');}}finally{rows.close();}
+      await tx.commit();return records;
+    }catch(error){try{await tx.rollback();}catch(failure){}throw new Error('Local membership transaction failed');}
+  }
   async titleConsent(): Promise<TitleConsent | undefined> {
     const rows = await this.db.querySql('SELECT account_uuid,client_id,epoch FROM title_quick_consent WHERE slot=1 AND enabled=1');
     try {

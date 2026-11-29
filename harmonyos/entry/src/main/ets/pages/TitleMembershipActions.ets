@@ -16,8 +16,8 @@ export struct TitleMembershipActions {
       Row({space:8}){
         if(this.kind==='movie'){
           Button(this.watched?'撤销已看':'标记已看').height(40).layoutWeight(1).backgroundColor(Color.Transparent).fontColor($r('app.color.showly_accent')).border({width:1,color:$r('app.color.showly_accent')}).enabled(this.allowed).onClick(()=>{this.onMovie();})
-        }else if(this.kind==='show'&&!this.followed){
-          Button('加入追剧').height(40).layoutWeight(1).backgroundColor($r('app.color.showly_accent')).fontColor($r('app.color.showly_on_accent')).enabled(this.allowed).onClick(()=>{this.onFollow();})
+        }else if(this.kind==='show'){
+          Button(this.followed?'取消追剧':'加入追剧').height(40).layoutWeight(1).backgroundColor($r('app.color.showly_accent')).fontColor($r('app.color.showly_on_accent')).enabled(this.allowed).onClick(()=>{this.onFollow();})
         }
         Button(this.queued?'移出待看':this.followed?'移回待看':'加入待看').height(40).layoutWeight(1).backgroundColor($r('app.color.showly_muted_surface')).fontColor($r('app.color.showly_text')).enabled(this.allowed).onClick(()=>{this.onQueue();})
       }.width('100%')

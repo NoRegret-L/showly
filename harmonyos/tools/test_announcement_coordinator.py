@@ -34,6 +34,8 @@ const unknown=apply({...src,shows:[]});a(unknown.uncertainIds.includes(s.media.i
 const missingMovie=apply({...src,movies:[]});a(preserveNative(missingMovie,opts,mk,now));a(!preserveNative(missingMovie,{...opts,movies:false},mk,now));
 const disabled=apply({...src,showsReady:false},{...opts,episodes:false});a(!preserveNative(disabled,{...opts,episodes:false},sk,now));
 const removed=apply({...src,members:[member(movie.media)]});a(!preserveNative(removed,opts,sk,now));
+const removedPartial=apply({...src,members:[member(movie.media)],showsReady:false});a(removedPartial.preserveShows);a(!preserveNative(removedPartial,opts,sk,now));
+const removedMovie=apply({...src,members:[member(s.media,false,true)],moviesReady:false});a(removedMovie.preserveMovies);a(!preserveNative(removedMovie,opts,mk,now));
 a(!preserveNative(apply(src,opts,now,'account:B'),opts,sk,now));
 const uri=announcementUri(scope,'show:1',1),target=parseAnnouncementUri(uri);
 a.deepEqual(target,{scope,id:'show:1',season:1});a.equal(resolveAnnouncementTarget(target,scope,members).id,'show:1');a.equal(resolveAnnouncementTarget(target,'account:B',members),undefined);a.equal(resolveAnnouncementTarget(target,scope,[]),undefined);
@@ -62,7 +64,7 @@ console.log('Build118: 393/10000 x 200; domain cache, ID invalidation, unknown p
 service=(root/"data/AnnouncementService.ets").read_text()
 page=(root/"pages/Index.ets").read_text()
 ability=(root/"entryability/EntryAbility.ets").read_text()
-assert "preserveNative(plan,opts,key,now,uncertain,excluded)" in service and "registryIdentity(key)" in service
+assert "preserveNative(plan,opts,key,now,uncertain,excluded,members)" in service and "registryIdentity(key)" in service
 assert "info.reminderReq.wantAgent?.uri===uri" in service and "uri:announcementUri(" in service
 assert "this.announcementService.armForegroundWake" in page and "this.announcementService.stopForegroundWake()" in page
 assert "resolveAnnouncementTarget(target,scope,this.personalLibrary())" in page and "this.announcementRoute='';" in page

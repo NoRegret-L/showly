@@ -78,6 +78,7 @@ import { TitlePresentation, SeasonPresentation, PresentationTask, matchesText } 
 import { Media, CollectionDate, mediaLabel, setWatched } from '../model/Media';
 import { LibraryStore } from '../data/LibraryStore';
 import { MediaStore } from '../data/MediaStore';
+import { CollectionActionOwner, clearMembershipPin } from '../model/CollectionActionOwner';
 import { TitleConsent, TitleChange, TitleIntent, titleEdit } from '../model/TitleQuickState';
 import { runTitleQuick, reconcileTitleObservation } from '../data/TitleQuickSync';
 import { BackupData, RestorePlan, createBackup, exportBackup, selectBackup, planRestore, restoreBackup } from '../data/LocalBackup';
@@ -2444,7 +2445,8 @@ struct Index {
         const ui=this.historyUi;
         this.historyOwner.update(account,account?this.nextShows:[]);
         if(account){const loaded=await this.ensureSpecials(account);if(!current()){return;}if(!loaded){throw new Error('Special history unavailable');}}
-        this.historyOwner.setSpecials(account,this.specialOwner.history(account));
+        const historyMembers=new Set<string>(this.personalLibrary().filter((r:PersonalLibraryRow)=>r.media.kind==='show'&&(r.queued||hasTrackingEvidence(r))).map((r:PersonalLibraryRow)=>r.media.id));
+        this.historyOwner.setSpecials(account,this.specialOwner.history(account).filter((r:HistoryEpisode)=>historyMembers.has(r.media.id)));
         const rows=this.historyOwner.rows(ui.period,ui.query,Date.now(),(r:HistoryEpisode)=>this.displayTitle(r.media),(r:HistoryEpisode)=>this.displayEpisode(r.media,r.season,r.id,r.title));
         const committed=await this.historyRows.submit(rows,rows.map((r:HistoryEntry)=>r.key),rows.map((r:HistoryEntry)=>this.historyRowKey(r)),differ,current);
         if(committed&&current()&&ui.period===this.historyUi.period&&ui.query===this.historyUi.query){this.historyUi={period:ui.period,query:ui.query,loading:false,error:'',count:rows.filter((r:HistoryEntry)=>!!r.episode).length};this.restoreScroll('history');}
@@ -4158,19 +4160,20 @@ struct Index {
     }
   }
 
-  private async persistMedia(records: MediaRecord[], changes: TitleChange[] = [],watchTime:number=Date.now()): Promise<boolean> {
+  private async persistMedia(records: MediaRecord[], changes: TitleChange[] = [],watchTime:number=Date.now(),localMemberId:string=''): Promise<boolean> {
     if(!validWatchTime(watchTime,Date.now())){return false;}
     const store = this.mediaStore;
     if (!this.ready || this.saving || this.syncBusy || !store || !this.canEditLibrary()) { return false; }
     const dateScope = this.currentProgressScope();
     const client=this.clientId,snapshot=this.activeCloud(),uuid=this.cloudUuid;
     const current=():boolean=>this.mediaStore===store&&this.clientId===client&&this.currentProgressScope()===dateScope&&this.canEditLibrary()&&this.activeCloud()===snapshot&&this.cloudUuid===uuid;
-    if(!dateScope||!current()||(changes.length>0&&this.manualRunning)){return false;}
+    if(!dateScope||!current()||((changes.length>0||!!localMemberId)&&this.manualRunning)){return false;}
     const editVersion=this.mediaInput.version();
     const editIds=new Set<string>(changes.map((change:TitleChange)=>change.id));
+    if(localMemberId){editIds.add(localMemberId);}
     const beforeDates=this.indexedLibraryRows(Array.from(editIds));
-    const lease=changes.length>0?trySyncLease(this.context().filesDir):undefined;
-    if(changes.length>0&&!lease){this.libraryNotice='同步正在运行，暂未修改收藏；请在同步结束后重试。';return false;}
+    const lease=editIds.size>0?trySyncLease(this.context().filesDir):undefined;
+    if(editIds.size>0&&!lease){this.libraryNotice='同步正在运行，暂未修改收藏；请在同步结束后重试。';return false;}
     this.saving = true;
     let stage='preflight';
     let committed=false;
@@ -4182,21 +4185,21 @@ struct Index {
     this.mediaPage = 1;
     try {
       const scoped = changes.length > 0 && !!snapshot && this.cloudLocalAllowed && !!uuid;
-      if (scoped && await this.episodeStore?.boundAccount() !== uuid) { throw new Error('Account mismatch'); }
+      if ((scoped||!!localMemberId&&!!snapshot) && await this.episodeStore?.boundAccount() !== uuid) { throw new Error('Account mismatch'); }
       if (!current()||editVersion!==this.mediaInput.version()) { throw new Error('Session changed'); }
       stage='storage';
       const verified = scoped ? await store.saveTitleEdit(records, changes, uuid, client,
-        new Date(watchTime).toISOString(), this.titleQuickActive()) : await store.save(records);
+        new Date(watchTime).toISOString(), this.titleQuickActive()) : localMemberId?await store.saveLocalMembership(records,this.mediaRecords):await store.save(records);
       committed=true;stage='presentation';
       if(!current()){throw new Error('Session changed');}
       if(!editIds.size||Array.from(editIds).some((id:string)=>!id.startsWith('show:'))){this.invalidateMovieCalendar();}
       const changed=this.publishMediaRecords(verified,records,editVersion,Array.from(editIds));
 
-      try { await this.recordTitleDates(dateScope, beforeDates, changes); }
+      try { await this.recordTitleDates(dateScope, beforeDates, changes,localMemberId); }
       catch (error) { this.collectionRuleStatus = '收藏已保存，但添加时间未能保存。'; }
       if(!current()){throw new Error('Session changed');}
       if(changed&&(!editIds.size||Array.from(editIds).some((id:string)=>id.startsWith(this.mediaMode+':')||!id.startsWith('show:')&&!id.startsWith('movie:')))){
-        this.resetCollection();
+        if(!localMemberId){this.resetCollection();}
         if (this.collectionGrid && this.tab === 'library' && !this.selectedMedia) { this.loadCollectionPosters(); }
       }
       this.libraryStatus = '已保存到本机；未修改 Trakt';
@@ -4289,6 +4292,7 @@ struct Index {
   }
   private async changeMediaIntent(item: Media, domain: string, value: string,watchTime:number=Date.now()): Promise<void> {
     if (!this.canChangeTitle(item)) { return; }
+    if(item.kind==='show'&&domain==='watchlist'&&value==='yes'){await this.changeMembership(item,'queue');return;}
     const pinScope = this.currentProgressScope();
     const movieEdit = domain === 'movie' && item.kind === 'movie';
     if (movieEdit) { this.progressPrefsBusy = true; }
@@ -4320,13 +4324,33 @@ struct Index {
     } catch (error) { this.setProgressOptionStatus('观看状态已保存，但取消置顶失败，请重试。'); }
   }
 
-  private async joinFollowed(item: Media): Promise<void> {
-    if (!this.canChangeTitle(item)) { return; }
-    try {
-      const edit = titleEdit(this.mediaRecords, item, 'follow', 'yes');
-      await this.persistMedia(edit.records, edit.changes);
-    }
-    catch (error) { this.libraryStatus = '追剧状态保存失败。'; }
+  private collectionActions:CollectionActionOwner=new CollectionActionOwner();
+  private joinFollowed(item:Media):void{this.changeMembership(item,'follow');}
+  private confirmUnfollow(item:Media):void{
+    if(!this.canChangeTitle(item)||!this.isFollowed(item)){return;}
+    const scope=this.currentProgressScope(),version=this.mediaInput.version(),slot=this.scrollSlot(),detail=this.detailRevision;
+    try{this.getUIContext().showActionSheet({title:'取消追剧',message:'仅移出本机追剧，保留全部观看历史和分集资料；不会删除 Trakt 历史。',alignment:DialogAlignment.Bottom,autoCancel:true,sheets:[{title:'取消追剧并保留资料',action:()=>{if(scope===this.currentProgressScope()&&version===this.mediaInput.version()&&slot===this.scrollSlot()&&detail===this.detailRevision){this.changeMembership(item,'unfollow');}}}]});}
+    catch(error){this.libraryStatus='无法打开取消追剧确认。';}
+  }
+  private async changeMembership(item:Media,action:string):Promise<void>{
+    if(!this.canChangeTitle(item)||!this.pageVisible||this.progressPrefsBusy||this.collectionEditBusy){return;}
+    const scope=this.currentProgressScope();this.collectionActions.activate(scope);
+    const plan=this.collectionActions.plan(scope,item,this.mediaInput.recordsById().get(item.id),this.detailLibraryRow(item),action);
+    if(!plan){return;}
+    this.progressPrefsBusy=true;
+    try{
+      const records=this.collectionActions.materialize(plan,this.mediaRecords);
+      if(!await this.persistMedia(records,plan.changes,Date.now(),action==='unfollow'?item.id:'')||scope!==this.currentProgressScope()||!this.collectionActions.current(plan)){return;}
+      const flags=clearMembershipPin(this.progressFlags,item.id);
+      if(flags!==this.progressFlags&&scope===this.progressFlagScope&&this.settings){
+        try{await this.settings.saveProgressFlags(scope,flags);if(scope===this.currentProgressScope()){this.progressFlags=flags;}}
+        catch(error){this.libraryNotice='成员关系已保存，但置顶清理失败，请核对。';}
+      }
+      if(scope!==this.currentProgressScope()){return;}
+      this.refreshAnnouncements();this.requestPresentation();
+      if(action==='unfollow'){this.libraryStatus='已取消本机追剧，观看历史及分集资料保留；未修改 Trakt。';}
+    }catch(error){if(scope===this.currentProgressScope()){this.libraryStatus='收藏操作未完成，请核对本机状态。';}}
+    finally{this.collectionActions.finish(plan);this.progressPrefsBusy=false;this.reloadProgressFlags();}
   }
 
   private async reviewMovieUndo(): Promise<void> {
@@ -4399,8 +4423,8 @@ struct Index {
       if (this.movieUndo?.id === item.id) { this.movieUndoView() }
       TitleMembershipActions({kind:item.kind,watched:!!this.detailLibraryRow(item)?.watched,
         followed:this.isFollowed(item),queued:!!this.detailLibraryRow(item)?.queued,allowed:this.canChangeTitle(item),
-        onMovie:()=>{this.changeMediaIntent(item,'movie',this.detailLibraryRow(item)?.watched?'no':'yes');},
-        onFollow:()=>{this.joinFollowed(item);},
+        onMovie:()=>{if(this.detailLibraryRow(item)?.watched){this.changeMediaIntent(item,'movie','no');}else{this.chooseWatchTime(this.movieMetadataIndex().get(item.id)?.released??'',(at:number)=>{this.changeMediaIntent(item,'movie','yes',at);});}},
+        onFollow:()=>{if(this.isFollowed(item)){this.confirmUnfollow(item);}else{this.joinFollowed(item);}},
         onQueue:()=>{this.changeMediaIntent(item,'watchlist',this.detailLibraryRow(item)?.queued?'no':'yes');}})
       this.showProgressActions(item)
       this.mediaRecoveryView()
@@ -5840,8 +5864,8 @@ struct Index {
         if (this.progressMenuId === item.id) {
           Flex({wrap:FlexWrap.Wrap}){
             if((this.tab==='discover'||this.tab==='library')&&!this.selectedMedia&&!this.isHidden(item)){
-              if(item.kind==='show'&&!this.isFollowed(item)){
-                Button('加入追剧').fontSize(12).height(36).enabled(this.canChangeTitle(item)).onClick(()=>{this.joinFollowed(item);})
+              if(item.kind==='show'){
+                Button(this.isFollowed(item)?'取消追剧':'加入追剧').fontSize(12).height(36).enabled(this.canChangeTitle(item)).onClick(()=>{if(this.isFollowed(item)){this.confirmUnfollow(item);}else{this.joinFollowed(item);}})
               }
               if(item.kind==='movie'){
                 Button(this.detailLibraryRow(item)?.watched?'撤销已看':'标记已看').fontSize(12).height(36).enabled(this.canChangeTitle(item)).onClick(()=>{
@@ -6556,10 +6580,11 @@ struct Index {
     for(const id of ids){const row=this.libraryIndex.get(id);if(row){rows.push(row);}}
     return rows;
   }
-  private async recordTitleDates(scope: string, before: PersonalLibraryRow[], changes: TitleChange[]): Promise<void> {
+  private async recordTitleDates(scope: string, before: PersonalLibraryRow[], changes: TitleChange[],localMemberId:string=''): Promise<void> {
     const settings = this.settings;
-    if (!settings || !scope || scope !== this.collectionScope || scope !== this.currentProgressScope() || !changes.length) { return; }
+    if (!settings || !scope || scope !== this.collectionScope || scope !== this.currentProgressScope() || (!changes.length&&!localMemberId)) { return; }
     const ids=Array.from(new Set<string>(changes.map((change:TitleChange)=>change.id)));
+    if(localMemberId&&!ids.includes(localMemberId)){ids.push(localMemberId);}
     const state = transitionCollectionDates(this.collectionState,before,this.indexedLibraryRows(ids),ids,Date.now());
     if (state === this.collectionState) { return; }
     try {

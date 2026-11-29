@@ -2,7 +2,7 @@ name: HarmonyOS preview CI and release
 
 on:
   push:
-    branches: [harmonyos-bootstrap, harmonyos-build118]
+    branches: [harmonyos-bootstrap, harmonyos-build119]
     paths:
       - '.github/workflows/harmonyos-bootstrap.yml'
       - 'harmonyos/**'
@@ -74,10 +74,10 @@ jobs:
           if [[ ! -f "$pin" ]]; then exit 0; fi
           mapfile -t lines < "$pin"
           [[ ${#lines[@]} == 2 && "${lines[0]}" =~ ^closure-6\.1\.1\.280-Linux-X64-[a-f0-9]{40}-[0-9]+-[0-9]+$ && "${lines[1]}" =~ ^[a-f0-9]{64}$ ]] || exit 1
-          if bash harmonyos/tools/sdk_probe42_pin.sh; then
-            echo "Probe42 independently pinned proof verified" >> "$GITHUB_STEP_SUMMARY"
+          if bash harmonyos/tools/sdk_probe43_pin.sh; then
+            echo "Probe43 independently pinned proof verified" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::notice::Probe42 proof unavailable; use full independently verified SDK."
+            echo "::notice::Probe43 proof unavailable; use full independently verified SDK."
           fi
       - name: Restore independently pinned SDK candidate
         if: steps.closure-pin.outputs.key != ''
@@ -282,6 +282,7 @@ jobs:
           python3 harmonyos/tools/test_announcements.py
           python3 harmonyos/tools/test_special_watches.py
           python3 harmonyos/tools/test_announcement_coordinator.py
+          python3 harmonyos/tools/test_collection_actions.py
           export SHOWLY_ONEPASS_QUEUE="$RUNNER_TEMP/onepass"
           # Same 34 historical fixtures; per-project independent compiler fallback.
           python3 .github/ci/ts/onepass_graph.py | tee "$RUNNER_TEMP/onepass.log"
@@ -292,7 +293,7 @@ jobs:
 
   publish-preview:
     needs: [verify, regressions]
-    if: ${{ github.event_name == 'push' && github.repository == 'NoRegret-L/showly' && (github.ref == 'refs/heads/harmonyos-bootstrap' || github.ref == 'refs/heads/harmonyos-build118') }}
+    if: ${{ github.event_name == 'push' && github.repository == 'NoRegret-L/showly' && (github.ref == 'refs/heads/harmonyos-bootstrap' || github.ref == 'refs/heads/harmonyos-build119') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -350,7 +351,7 @@ jobs:
             exit 1
           fi
           # A stale run must not create tags on an advanced branch tip.
-          [[ "$GITHUB_REF_NAME" == harmonyos-bootstrap || "$GITHUB_REF_NAME" == harmonyos-build118 ]]
+          [[ "$GITHUB_REF_NAME" == harmonyos-bootstrap || "$GITHUB_REF_NAME" == harmonyos-build119 ]]
           head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq '.object.sha')"
           [[ "$head" == "$GITHUB_SHA" ]] || { echo "::error::Branch advanced during verification; build the current tip."; exit 1; }
           echo "Release phase: inspect exact tag"

@@ -12,7 +12,7 @@ export function defaultAnnouncements():AnnouncementOptions{return {episodes:fals
 export function validAnnouncements(o:AnnouncementOptions):boolean{return !!o&&typeof o.episodes==='boolean'&&typeof o.movies==='boolean'&&ANNOUNCEMENT_DELAYS.includes(o.delay)&&(o.rich===undefined||typeof o.rich==='boolean');}
 export interface AnnouncementInput { media:Media; title:string; tracked:boolean; queued:boolean; held:boolean; hidden:boolean; release:string; full?:FullEpisodeCatalog; watchedIds?:number[]; }
 export interface Announcement { key:string; media:Media; title:string; content:string; season:number; number:number; at:number; }
-export interface AnnouncementSnapshot { scope:string; revision:number; rows:Announcement[]; preserveShows?:boolean; preserveMovies?:boolean; uncertainIds?:string[]; excludedIds?:string[]; }
+export interface AnnouncementSnapshot { scope:string; revision:number; rows:Announcement[]; preserveShows?:boolean; preserveMovies?:boolean; uncertainIds?:string[]; excludedIds?:string[]; memberIds?:string[]; }
 export function emptyAnnouncements():AnnouncementSnapshot{return {scope:'',revision:0,rows:[]};}
 function horizon(now:number):number{
  const d=new Date(now),day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+3);
