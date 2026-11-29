@@ -201,7 +201,16 @@ assert "this.episodeRowOwner.updateTitle(" in page and "source:this.episodeRowOw
 assert "LazyForEach(this.source" in component
 assert "this.progressTitleOrder.dirty(" in page and "const delta=index.update(candidates" in page
 assert "work.key = cache.stateKey(input)" in lib
-assert page.count("new PageStateOwner<")==9
+# Five direct sources, two progress sources and two separately instantiated collection sources.
+personal=(root/"model"/"PersonalPageOwner.ets").read_text()
+assert page.count("new PageStateOwner<")==5 and personal.count("new PageStateOwner<")==3
+assert page.count("new CollectionPageOwner()")==2
+assert "this.progressOwner.showRows" in page and "this.progressOwner.movieRows" in page
+assert "this.showCollectionOwner.rows" in page and "this.movieCollectionOwner.rows" in page
+assert "pages.register('show',this.showRows.work)" in page
+assert "pages.register('movie',this.movieRowsSource.work)" in page
+assert "pages.register('libraryShow',this.showCollectionRowsSource.work)" in page
+assert "pages.register('libraryMovie',this.movieCollectionRowsSource.work)" in page
 assert "historyRows:PageStateOwner<HistoryEntry,HistoryEntry[]>" in page
 assert "this.showCollectionTitleOrder.dirty(row.id)" in page and "this.movieCollectionTitleOrder.dirty(row.id)" in page
 assert "this.activateDisplayOwner(JSON.stringify([account,scope]))" in page

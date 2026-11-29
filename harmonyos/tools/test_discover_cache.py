@@ -82,10 +82,10 @@ assert "revision === lane.version() && lane.current(consumer) && clientId === th
 assert "this.discoverOptions === options" in page
 assert "this.discoverOptions.hideCollection && (!this.ready || (this.hasAccount() && !this.displayCloud()))" in page
 assert "filterDiscover(this.discoverItems,this.discoverOptions,hidden,members,now)" in page
-assert "if (committed && current() && this.showRows.work.publishSummary(summary,this.showSummary)) { this.showSummary = summary; }" in page
-assert "if (committed && current() && this.movieRowsSource.work.publishSummary(summary,this.movieSummary)) { this.movieSummary = summary; }" in page
-assert "if (committed && current() && this.collectionRowsSource().work.publishSummary(summary,this.collectionSummary)) { this.collectionSummary = summary; }" in page
-assert "this.showSummary.key === this.showDisplayKey()" in page
+assert "if (committed && current() && this.showRows.work.publishSummary(summary,this.progressUi.show)) { this.progressOwner.summary('show',summary);this.publishProgressUi(); }" in page
+assert "if (committed && current() && this.movieRowsSource.work.publishSummary(summary,this.progressUi.movie)) { this.progressOwner.summary('movie',summary);this.publishProgressUi(); }" in page
+assert "if (committed && current()) { this.collectionRowsSource().work.publishSummary(summary,this.collectionUi.summary);this.collectionPageOwner().summary(summary);this.publishCollectionSnapshot(); }" in page
+assert "this.progressUi.show.key === this.showDisplayKey()" in page
 assert "await store.saveReadCheckpoints(account.uuid, result.matches)" in page
 assert "await readSyncAccount(session)" in page and "await readActivity(session)" in page
 print("Discovery local-first, async summary commit and synchronization wiring passed")

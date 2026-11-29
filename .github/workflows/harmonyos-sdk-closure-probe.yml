@@ -1,5 +1,5 @@
 name: HarmonyOS SDK traced dependency closure
-# Build113: re-trace released Build112 and corrected browse-owner source, with the verified Node24 portable archive.
+# Build114: re-trace released Build113 and the regression-contract correction at the exact current source SHA.
 on:
   push:
     branches: [harmonyos-bootstrap, harmonyos-build114]
