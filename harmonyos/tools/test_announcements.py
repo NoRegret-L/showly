@@ -32,7 +32,8 @@ assert.equal(o.update('A',options,[{...s,tracked:false,queued:true,release:iso(n
 const movie=(date,queued=true)=>({media:{id:'movie:1',title:'Movie',kind:'movie',year:2026,watched:false},title:'电影',tracked:false,queued,held:false,hidden:false,release:date});
 assert.equal(o.update('A',options,[movie('2026-11-02')],now).rows[0].at,Date.parse('2026-11-02T12:00:00Z'));
 for(const input of [movie('2026-11-31'),movie('2026-12-01'),movie('2026-10-31'),movie('2026-11-02',false)])assert.equal(o.update('A',options,[input],now).rows.length,0);
-assert.equal(o.update('A',options,[movie('2026-11-02')],now+hour*3).rows.length,0);
+assert.equal(o.update('A',options,[movie('2026-11-02')],now+hour*3).rows.length,1);
+assert.equal(o.update('A',options,[movie('2026-11-01')],now+hour*3).rows.length,0);
 assert.equal(o.update('A',options,[show(2,Date.parse('2027-03-01T09:00:00Z'))],now).rows.length,0);
 for(const n of [393,10000]){
  const owner=new AnnouncementOwner(),rows=Array.from({length:n},(_,i)=>show(i+1));

@@ -52,7 +52,8 @@ import { DetailSession, SeasonSummary, summarizeSeasons } from '../model/DetailS
 import { DetailEpisodeList } from './DetailEpisodeList';
 import { SpecialWatchOwner, SpecialDecision, specialDecision } from '../model/SpecialWatchOwner';
 import { SpecialWatchStore } from '../data/SpecialWatchStore';
-import { AnnouncementOwner, AnnouncementInput, AnnouncementOptions, defaultAnnouncements, announcementDisposition } from '../model/AnnouncementOwner';
+import { AnnouncementOptions, defaultAnnouncements, announcementDisposition } from '../model/AnnouncementOwner';
+import { AnnouncementCoordinator, parseAnnouncementUri, resolveAnnouncementTarget } from '../model/AnnouncementCoordinator';
 import { AnnouncementService } from '../data/AnnouncementService';
 import { AnnouncementSettings } from './AnnouncementSettings';
 import { EpisodeRowsOwner, EpisodeDisplayRow } from '../model/EpisodeRowsOwner';
@@ -295,33 +296,39 @@ struct Index {
   private relatedBack:Media[]=[];
   private relatedOffsets:number[]=[];
   @State episodePage: boolean=false;
-  private announcements:AnnouncementOwner=new AnnouncementOwner();
+  private announcements:AnnouncementCoordinator=new AnnouncementCoordinator();
+  @StorageLink('showlyAnnouncementRoute') @Watch('consumeAnnouncementRoute') announcementRoute:string='';
   private announcementService:AnnouncementService=new AnnouncementService();
   private announcementScope():string{
     const scope=this.currentProgressScope();
     return this.ready&&this.episodeReady&&scope&&(!this.hasAccount()||!!this.activeCloud()&&this.cloudFresh)&&this.progressFlagScope===scope&&this.collectionScope===scope?scope:'';
   }
   private suspendAnnouncements():void{
-    this.announcementService.cancel(this.announcements.update('',defaultAnnouncements(),[],Date.now()),defaultAnnouncements());
+    this.announcementRoute='';this.announcementService.cancel(this.announcements.clear(),defaultAnnouncements());
   }
   private deferAnnouncements():void{this.announcementService.defer();}
   private refreshAnnouncements():void{
     const scope=this.announcementScope(),settings=this.settings;
     if(announcementDisposition(!!settings,scope,false)==='defer'||!settings){this.deferAnnouncements();return;}
     const options=settings.loadAnnouncements(scope),now=Date.now();
-    if(!options.episodes&&!options.movies){this.announcementService.apply(this.announcements.update(scope,options,[],now),options);return;}
-    const sources=new Map<string,CalendarSource>();
-    if(this.calendarSourceScope===this.calendarScopeKey()){for(const source of this.calendarSources){sources.set(source.media.id,source);}}
-    const movies=new Map<string,PersonalMovie>();
-    if(this.movieCalendarCurrent()){for(const row of this.movieCalendarData?.movies??[]){movies.set(row.media.id,row);}}
-    const rows:AnnouncementInput[]=[];
-    for(const member of this.personalLibrary()){
-      const item=member.media;if(!isTraktMedia(item)){continue;}
-      const source=sources.get(item.id),movie=movies.get(item.id);
-      const release=item.kind==='movie'?(movie?.dateUncertain?'':movie?.released??''):(this.titleIndex.get(item.id)?.collection?.release??'');
-      rows.push({media:item,title:this.displayTitle(item),tracked:hasTrackingEvidence(member),queued:member.queued,held:this.flagIndex.get(item.id)?.held??false,hidden:this.isHidden(item),release:release,full:source?.full,watchedIds:source?.watchedIds});
+    const plan=this.announcements.update(scope,options,{members:this.personalLibrary(),shows:this.calendarSources,movies:this.movieCalendarData?.movies??[],
+      showsReady:!!this.calendarSourceScope&&this.calendarSourceScope===this.calendarScopeKey(),moviesReady:this.movieCalendarCurrent()},now,
+      (m:Media)=>this.displayTitle(m),(m:Media)=>this.titleIndex.get(m.id)?.collection?.release??'',
+      (m:Media)=>this.flagIndex.get(m.id)?.held??false,(m:Media)=>this.isHidden(m));
+    this.announcementService.apply(plan,options);
+    this.announcementService.armForegroundWake(this.pageVisible,()=>{this.refreshAnnouncements();});
+    this.consumeAnnouncementRoute();
+  }
+  private consumeAnnouncementRoute():void{
+    if(!this.announcementRoute||!this.pageVisible||!this.ready||!this.episodeReady||this.cloudBusy||this.localBusy||this.setupBusy||this.detailUi.summaryBusy){return;}
+    const scope=this.announcementScope();if(!scope){return;}
+    const target=parseAnnouncementUri(this.announcementRoute);this.announcementRoute='';
+    if(!target){return;}
+    const item=resolveAnnouncementTarget(target,scope,this.personalLibrary());
+    if(item&&!this.isHidden(item)){
+      const known=target.season>0&&this.calendarSourceScope===this.calendarScopeKey()&&this.calendarSources.some((source:CalendarSource)=>source.media.id===item.id&&!!source.full?.seasons.some((season)=>season.number===target.season));
+      this.openDetail(item,false,known?target.season:0);
     }
-    this.announcementService.apply(this.announcements.update(scope,options,rows,now),options);
   }
   private async editAnnouncements(options:AnnouncementOptions):Promise<void>{
     const scope=this.announcementScope(),settings=this.settings;
@@ -906,6 +913,7 @@ struct Index {
   }
 
   onPageHide(): void {
+    this.announcementService.stopForegroundWake();
     this.progressMenuId='';
     this.closeDetailLists();
     this.closeVisualFilters();
@@ -929,6 +937,7 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.announcementService.stopForegroundWake();
     this.closeDetailLists();
     this.closeVisualFilters();
     this.watchSelection.clear();
@@ -1292,6 +1301,7 @@ struct Index {
 
   private onRecoveryGateChanged(): void {
     if (this.manualRunning || this.quickChanging) { return; }
+    this.consumeAnnouncementRoute();
     // Read-only local projection can proceed during OAuth, not durable writes.
     if (this.projectionPending && this.ready && this.episodeReady && this.pageVisible && !this.backupBusy &&
         !this.syncBusy && !syncService.busy() && !this.localBusy && !this.cloudBusy && !this.saving && !this.setupBusy) {
@@ -7825,7 +7835,7 @@ struct Index {
         Text('影视简介及收藏剧透偏好仍在对应页面设置。').fontSize(12).width('100%')
         if(this.progressUi.optionStatus){Text(this.progressUi.optionStatus).fontSize(12).width('100%')}
       }else if(this.settingsSection==='announcements'){
-        AnnouncementSettings({service:this.announcementService,onChange:(options:AnnouncementOptions)=>{this.editAnnouncements(options);},onRetry:()=>{this.retryAnnouncements();},onOpen:(media:Media,season:number)=>{if(this.announcementScope()===this.announcementService.snapshot().plan.scope){this.openDetail(media,false,season);}}})
+        AnnouncementSettings({service:this.announcementService,artwork:(m:Media)=>this.artwork(m),onChange:(options:AnnouncementOptions)=>{this.editAnnouncements(options);},onRetry:()=>{this.retryAnnouncements();},onOpen:(media:Media,season:number)=>{if(this.announcementScope()===this.announcementService.snapshot().plan.scope){this.openDetail(media,false,season);}}})
       }else if(this.settingsSection==='playback'){
             WatchSettings({options:this.watchOptions,onChange:(value:WatchOptions)=>{this.watchOptions=value;},onCredential:(version:number)=>{this.watchCredentialVersion=version;}})
 

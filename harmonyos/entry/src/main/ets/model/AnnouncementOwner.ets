@@ -7,12 +7,12 @@ const HOUR=3600000, DAY=86400000, DELIVERY_OFFSET=60000;
 export function announcementDisposition(ready:boolean,scope:string,explicitCancel:boolean):string{return explicitCancel?'cancel':ready&&!!scope?'reconcile':'defer';}
 // Same Android policy: three calendar months, movie release within 30 days,
 // local noon, and original one-minute show delivery offset.
-export interface AnnouncementOptions { episodes:boolean; movies:boolean; delay:number; }
+export interface AnnouncementOptions { episodes:boolean; movies:boolean; delay:number; rich?:boolean; }
 export function defaultAnnouncements():AnnouncementOptions{return {episodes:false,movies:false,delay:0};}
-export function validAnnouncements(o:AnnouncementOptions):boolean{return !!o&&typeof o.episodes==='boolean'&&typeof o.movies==='boolean'&&ANNOUNCEMENT_DELAYS.includes(o.delay);}
+export function validAnnouncements(o:AnnouncementOptions):boolean{return !!o&&typeof o.episodes==='boolean'&&typeof o.movies==='boolean'&&ANNOUNCEMENT_DELAYS.includes(o.delay)&&(o.rich===undefined||typeof o.rich==='boolean');}
 export interface AnnouncementInput { media:Media; title:string; tracked:boolean; queued:boolean; held:boolean; hidden:boolean; release:string; full?:FullEpisodeCatalog; watchedIds?:number[]; }
 export interface Announcement { key:string; media:Media; title:string; content:string; season:number; number:number; at:number; }
-export interface AnnouncementSnapshot { scope:string; revision:number; rows:Announcement[]; }
+export interface AnnouncementSnapshot { scope:string; revision:number; rows:Announcement[]; preserveShows?:boolean; preserveMovies?:boolean; uncertainIds?:string[]; excludedIds?:string[]; }
 export function emptyAnnouncements():AnnouncementSnapshot{return {scope:'',revision:0,rows:[]};}
 function horizon(now:number):number{
  const d=new Date(now),day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+3);
@@ -33,8 +33,8 @@ function candidate(i:AnnouncementInput,o:AnnouncementOptions,now:number,limit:nu
   const tomorrow=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1).getTime();
   none.until=Math.min(tomorrow, noon>now?noon:tomorrow,utc+DAY);
   const days=(day-utc)/DAY;
-  if(days<0||days>=30||now>=noon){return none;}
-  const at=new Date(d.getFullYear(),d.getMonth(),d.getDate()+days,12,0,0,0).getTime();if(at<=now){return none;}
+  if(days<0||days>=30){return none;}
+  const releaseDay=new Date(day);const at=new Date(releaseDay.getUTCFullYear(),releaseDay.getUTCMonth(),releaseDay.getUTCDate(),12,0,0,0).getTime();if(at<=now){return none;}
   none.row={key:i.media.id,media:i.media,title:i.title,content:'电影上映提醒',season:0,number:0,at:at};return none;
  }
  if(i.media.kind!=='show'||!o.episodes){return none;}
