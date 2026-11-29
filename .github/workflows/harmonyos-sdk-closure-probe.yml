@@ -2,7 +2,7 @@ name: HarmonyOS SDK traced dependency closure
 # Build107: root-level filter lifecycle regression and independent native closure verification.
 on:
   push:
-    branches: [harmonyos-bootstrap, harmonyos-build112]
+    branches: [harmonyos-bootstrap, harmonyos-build113]
     paths: ['.github/workflows/harmonyos-sdk-closure-probe.yml']
   workflow_dispatch:
 permissions:
@@ -48,7 +48,7 @@ jobs:
           build=(hvigorw assembleHap --mode module -p module=entry@default -p product=default -p buildMode=debug --no-daemon --optimization-strategy=performance)
           parent="$RUNNER_TEMP/parent-source"
           mkdir "$parent"
-          baseline=61038a16a6a589b6a077e3c8e4d311b41dc803a4
+          baseline=0b5f111206f34c6282164f3ccccbd5be8244dcdf
           git cat-file -e "$baseline^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$baseline"
           git archive "$baseline" harmonyos | tar -xf - -C "$parent"
           echo "Closure parent=$(git rev-parse "$baseline") current=$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"

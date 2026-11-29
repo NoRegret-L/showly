@@ -32,6 +32,7 @@ import { StatisticsInput, StatisticsRating } from '../model/StatisticsOwner';
 import { CustomListsPage } from './CustomListsPage';
 import { SeasonExtrasCoordinator } from '../data/SeasonExtrasCoordinator';
 import { SearchController, SearchSnapshot } from '../model/SearchController';
+import { DiscoverPageOwner, DiscoverUiSnapshot, SearchPageOwner, SearchUiSnapshot } from '../model/BrowsePageOwner';
 import { SeasonDetailOwner, SeasonDetailSnapshot, emptySeasonDetail, VerifiedEpisode, DetailEpisodeEntry, DetailSeasonRow } from '../model/SeasonDetailOwner';
 import { DetailSeasons } from './DetailSeasons';
 import { DetailSummarySection } from './DetailSummarySection';
@@ -542,17 +543,15 @@ struct Index {
   @State discoverOptions: DiscoverOptions = defaultDiscover();
   @State discoverGenreDraft: string = '';
   @State discoverNetworkDraft: string = '';
-  @State discoverTotal: number = 0;
-  @State discoverShownPage: number = 1;
+  private discoverOwner:DiscoverPageOwner=new DiscoverPageOwner();
+  @State discoverUi:DiscoverUiSnapshot=this.discoverOwner.snapshot();
+  private publishDiscoverUi():void{const next=this.discoverOwner.snapshot();if(next!==this.discoverUi){this.discoverUi=next;}}
+  private setDiscoverPhase(busy:boolean,status:string):void{this.discoverOwner.phase(busy,status);this.publishDiscoverUi();}
+  private setDiscoverSummary(total:number,page:number,pages:number):void{this.discoverOwner.summary(total,page,pages);this.publishDiscoverUi();}
+  private setDiscoverPage(page:number):void{this.discoverOwner.page(page);this.publishDiscoverUi();}
   private discoverRepo?: Promise<DiscoverRead>;
-  private discoverFeed?: DiscoverFeed;
-  private discoverFeedKey: string = '';
   private discoverMemo: RevisionMemo<DiscoverItem[]> = this.discoverRows.memo;
   @State @Watch('onDiscoverViewChanged') discoverItems: DiscoverItem[] = [];
-  @State discoverPage: number = 1;
-  @State discoverPages: number = 0;
-  @State discoverBusy: boolean = false;
-  @State discoverStatus: string = '';
   @State @Watch('onPresentationChanged') selectedMedia?: Media = undefined;
   @State detailUi:DetailSnapshot<MediaDetail>=emptyDetail<MediaDetail>();
   private detailOwner:DetailViewOwner<MediaDetail>=new DetailViewOwner<MediaDetail>();
@@ -642,21 +641,23 @@ struct Index {
   @State @Watch('onSearchViewChanged') results: Media[] = [];
   @State ready: boolean = false;
   @State @Watch('onRecoveryGateChanged') saving: boolean = false;
-  @State searching: boolean = false;
+  private searchOwner:SearchPageOwner=new SearchPageOwner();
+  @State searchUi:SearchUiSnapshot=this.searchOwner.snapshot();
+  private publishSearchUi():void{const next=this.searchOwner.snapshot();if(next!==this.searchUi){this.searchUi=next;}}
+  private setSearchPhase(busy:boolean,status:string):void{this.searchOwner.phase(busy,status);this.publishSearchUi();}
+  private setSearchSubmitted(value:boolean):void{this.searchOwner.submitted(value);this.publishSearchUi();}
+  private setSearchRecents(rows:string[]):void{this.searchOwner.recents(rows);this.publishSearchUi();}
   @State searchOptions: SearchOptions = defaultSearch();
-  @State searchRecents: string[] = [];
-  @State searchSubmitted: boolean = false;
   private searchRepo?: Promise<SearchRead>;
-  private searchGeneration: SearchGeneration = new SearchGeneration();
+  private searchGeneration: SearchGeneration = this.searchOwner.generation;
   private searchAccount: string = '';
   private searchRoute: boolean = false;
   private searchLanguage: string = '';
-  private searchController:SearchController=new SearchController();
+  private searchController:SearchController=this.searchOwner.controller;
   @State searchSnapshot:SearchSnapshot=this.searchController.snapshot();
   private publishSearch():void{const next=this.searchController.snapshot();if(next!==this.searchSnapshot){this.searchSnapshot=next;}}
   private resetSearchRemote():void{this.searchController.resetRemote();this.publishSearch();}
   private chooseSearchSource(offline:boolean):void{this.searchController.chooseOffline(offline);this.publishSearch();this.refreshSearchLocal();}
-  private searchLocalRunning: boolean = false;
 
   private movieTitleOrder=new StableDisplayOrder<MovieProgressSource>((x:MovieProgressSource)=>x.row);
   private movieAllTitleOrder=new StableDisplayOrder<MovieProgressSource>((x:MovieProgressSource)=>x.row);
@@ -710,9 +711,8 @@ struct Index {
       }
     }finally{if(owner.finishRetry(scope,token)&&this.collectionRecovery()===owner&&this.collectionRecoveryScope()===scope){this.publishCollectionUi(this.collectionUi.recent,this.collectionUi.other,this.collectionUi.error,false);}}
   }
-  private searchHistoryGeneration: SearchGeneration = new SearchGeneration();
+  private searchHistoryGeneration: SearchGeneration = this.searchOwner.history;
   @State libraryStatus: string = '';
-  @State searchStatus: string = '';
   private mediaStore?: MediaStore;
   @State @Watch('onLibraryInputChanged') mediaRecords: MediaRecord[] = [];
   @State migrationStatus: string = '';
@@ -778,7 +778,7 @@ struct Index {
     this.updateCacheLifecycle();
     this.updateSearchContext();
     this.resumeDetail();
-    if (this.tab === 'discover' && !this.selectedMedia) { this.loadDiscover(this.discoverPage); }
+    if (this.tab === 'discover' && !this.selectedMedia) { this.loadDiscover(this.discoverUi.page); }
     this.requestPresentation();
     this.startNetworkListener();
     if (this.backupBusy) { return; }
@@ -810,7 +810,7 @@ struct Index {
     this.cancelCandidateWake();
     this.updateSearchContext();
     this.cancelDiscoverRead();
-    this.discoverBusy = false;
+    this.setDiscoverPhase(false,this.discoverUi.status);
     this.sortJobs.clear();
     this.invalidateLazyWork();
     this.viewport.clear();
@@ -833,7 +833,7 @@ struct Index {
     this.cancelCandidateWake();
     this.updateSearchContext();
     this.cancelDiscoverRead();
-    this.discoverBusy = false;
+    this.setDiscoverPhase(false,this.discoverUi.status);
     this.sortJobs.clear();
     this.invalidateLazyWork();
     this.viewport.clear();
@@ -942,9 +942,7 @@ struct Index {
     this.movieSummary = {key:'',total:0,page:1,pages:1};
     this.collectionSummary = {key:'',total:0,page:1,pages:1};
     this.discoverRows.replace([],[],[]);
-    this.discoverTotal = 0;
-    this.discoverPages = 0;
-    this.discoverShownPage = 1;
+    this.setDiscoverSummary(0,1,0);
     this.discoverMemo.clear();
     this.projectionMemo.clear();
     this.showProjectionCache.clear(); this.libraryProjectionSession.clear();
@@ -2076,7 +2074,7 @@ struct Index {
   private scrollContext(slot: string): string {
     const scope=this.currentSearchAccount();
     if (slot==='discover') { return JSON.stringify([scope,slot,this.mediaMode,this.discoverOptions]); }
-    if (slot==='search') { return JSON.stringify([scope,slot,this.title,this.searchOptions,this.searchSubmitted]); }
+    if (slot==='search') { return JSON.stringify([scope,slot,this.title,this.searchOptions,this.searchUi.submitted]); }
     if (slot==='show') { return JSON.stringify([scope,slot,this.nextQuery,this.nextFilter,this.progressPrefs]); }
     if (slot==='movie') { return JSON.stringify([scope,slot,this.movieProgressQuery,this.movieProgressOptions]); }
     if (slot==='calendar') { return JSON.stringify([scope,slot,this.calendarQuery,this.showCalendarMode,this.calendarPremieres,this.calendarProtect]); }
@@ -2143,8 +2141,8 @@ struct Index {
   private onMovieCalendarViewChanged(): void { if (this.pageVisible && !this.selectedMedia && this.tab==='progress' && this.mediaMode==='movie' && this.progressMode==='calendar') { this.onPresentationChanged(); } }
   private onCollectionViewChanged(): void { if (!this.modeBusy) { this.captureCollectionView(); } if (this.pageVisible && !this.selectedMedia && this.tab==='library') { this.onPresentationChanged(); } }
   private onDetailViewChanged(): void { if (this.pageVisible && this.selectedMedia) { this.onPresentationChanged(); } }
-  private onDiscoverViewChanged(): void { if (this.pageVisible && !this.selectedMedia && this.tab==='discover') { this.onPresentationChanged(); } }
-  private onSearchViewChanged(): void { if (this.searchActive()) { this.onPresentationChanged(); } }
+  private onDiscoverViewChanged(): void { if (this.pageVisible && !this.selectedMedia && this.tab==='discover') { this.requestPresentation(); } }
+  private onSearchViewChanged(): void { if (this.searchActive()) { this.requestPresentation(); } }
   private activePresentationRoute():string{
     const common=JSON.stringify([this.currentSearchAccount(),this.clientId,this.tab,this.mediaMode,this.progressMode,this.selectedMedia?.id??'',this.presentationLanguage]);
     if(this.selectedMedia){return JSON.stringify([common,this.schedulePage,this.localSeason]);}
@@ -2204,7 +2202,7 @@ struct Index {
     this.pageWorks.transition(this.pageOwnerSlot(),route,account);
     this.cancelPresentationReads();
     this.businessPresentationTasks=undefined;
-    if (!this.pageVisible || this.selectedMedia || this.tab!=='discover' || !this.discoverRows.work.remote.snapshot().loading) { this.discoverBusy=false; }
+    if (!this.pageVisible || this.selectedMedia || this.tab!=='discover' || !this.discoverRows.work.remote.snapshot().loading) { this.setDiscoverPhase(false,this.discoverUi.status); }
     this.releaseInactiveCaches(false);
   }
   private handleMemoryPressure(): void {
@@ -2332,7 +2330,7 @@ struct Index {
       for (let i=0;i<items.length;i+=span) { rows.push(items.slice(i,i+span)); }
       const committed = await this.discoverRows.submit(rows,rows.map((row: DiscoverItem[]) => row.map((item: DiscoverItem) => item.media.id).join(',')),
         rows.map((row: DiscoverItem[]) => this.discoverRowKey(row)),differ,current);
-      if (committed && current()) { if(this.discoverTotal!==result.total){this.discoverTotal=result.total;} if(this.discoverShownPage!==result.page){this.discoverShownPage=result.page;} if(this.discoverPages!==result.pages){this.discoverPages=result.pages;} if(this.gridPendingSlot==='discover'){this.gridPendingSlot='';} this.restoreScroll('discover'); }
+      if (committed && current()) { this.setDiscoverSummary(result.total,result.page,result.pages); if(this.gridPendingSlot==='discover'){this.gridPendingSlot='';} this.restoreScroll('discover'); }
       return;
     }
     if (this.tab === 'search') {
@@ -2909,7 +2907,7 @@ struct Index {
   }
 
   private async applyClient(login: boolean): Promise<void> {
-    if (!this.settings || this.setupBusy || this.authBusy || this.searching || this.cloudBusy || this.syncBusy) {
+    if (!this.settings || this.setupBusy || this.authBusy || this.searchUi.busy || this.cloudBusy || this.syncBusy) {
       return;
     }
     const next = this.draftId.trim();
@@ -2955,7 +2953,7 @@ struct Index {
   }
 
   private async clearClient(): Promise<void> {
-    if (!this.settings || this.setupBusy || this.authBusy || this.searching || this.cloudBusy || this.syncBusy) {
+    if (!this.settings || this.setupBusy || this.authBusy || this.searchUi.busy || this.cloudBusy || this.syncBusy) {
       return;
     }
     this.setupBusy = true;
@@ -3761,9 +3759,7 @@ struct Index {
     this.movieSummary = {key:'',total:0,page:1,pages:1};
     this.collectionSummary = {key:'',total:0,page:1,pages:1};
     this.discoverRows.replace([],[],[]);
-    this.discoverTotal = 0;
-    this.discoverPages = 0;
-    this.discoverShownPage = 1;
+    this.setDiscoverSummary(0,1,0);
     this.discoverMemo.clear();
     this.projectionMemo.clear();
     this.showProjectionCache.clear(); this.libraryProjectionSession.clear();
@@ -4565,9 +4561,9 @@ struct Index {
   }
   private resetSearchAccount(): void {
     this.cancelSearchRead(); this.searchHistoryGeneration.cancel(); this.invalidateSearchLocal();
-    this.searchAccount=''; this.resetSearchRemote(); this.searchSubmitted=false; this.searching=false;
+    this.searchAccount=''; this.resetSearchRemote(); this.searchOwner.resetUi();this.publishSearchUi();
     this.searchController.clearCandidates();
-    this.searchRecents=[]; this.searchStatus=''; this.title=''; this.results=[];
+    this.title=''; this.results=[];
     this.searchRows.replace([],[],[]);
   }
   private updateSearchContext(): void {
@@ -4584,14 +4580,14 @@ struct Index {
       const previous=this.searchAccount;
       this.searchAccount=scope;
       this.cancelSearchRead(); this.searchHistoryGeneration.cancel(); this.invalidateSearchLocal();
-      this.resetSearchRemote(); this.searchSubmitted=false; this.searching=false; this.searchRecents=[];
+      this.resetSearchRemote(); this.searchOwner.resetUi();this.publishSearchUi();
       this.searchController.clearCandidates();
       if (previous) { this.title=''; }
-      this.searchStatus=''; this.results=[]; this.searchRows.replace([],[],[]);
+      this.results=[]; this.searchRows.replace([],[],[]);
     }
     if (!active) {
-      if (this.searching) { this.cancelSearchRead(); this.searching=false; this.searchStatus='搜索已停止，可重新提交。'; }
-      if(wasActive&&!changed){this.invalidateSearchLocal();}
+      if (this.searchUi.busy) { this.cancelSearchRead(); this.setSearchPhase(false,'搜索已停止，可重新提交。'); }
+      if(wasActive&&!changed){this.searchHistoryGeneration.cancel();this.invalidateSearchLocal();}
       return;
     }
     if (changed || entered) { this.loadSearchHistory(); }
@@ -4604,14 +4600,14 @@ struct Index {
     try {
       const repo=await this.searchRepository();
       const rows=await repo.recents(scope);
-      if (this.searchHistoryGeneration.current(token) && this.searchActive() && scope===this.currentSearchAccount()) { this.searchRecents=rows; }
+      if (this.searchHistoryGeneration.current(token) && this.searchActive() && scope===this.currentSearchAccount()) { this.setSearchRecents(rows); }
     } catch (error) {}
   }
   private async clearSearchHistory(): Promise<void> {
     const scope=this.currentSearchAccount();
     if (!scope) { return; }
     try { const repo=await this.searchRepository(); await repo.clear(scope); }
-    catch (error) { if (scope===this.currentSearchAccount()) { this.searchStatus='历史清除失败。'; } }
+    catch (error) { if (scope===this.currentSearchAccount()) { this.setSearchPhase(this.searchUi.busy,'历史清除失败。'); } }
     if (scope===this.currentSearchAccount()) { this.loadSearchHistory(); }
   }
   private searchRepository(): Promise<SearchRead> {
@@ -4627,8 +4623,8 @@ struct Index {
   private changeSearchText(value: string): void {
     if (value===this.title) { return; }
     this.cancelSearchRead(); this.invalidateSearchLocal();
-    this.title=value; this.searching=false; this.searchSubmitted=false;
-    this.resetSearchRemote(); this.searchOptions=defaultSearch(); this.searchStatus='';
+    this.title=value; this.searchOwner.resetQuery();this.publishSearchUi();
+    this.resetSearchRemote(); this.searchOptions=defaultSearch();
     this.searchRows.replace([],[],[]); this.results=[];
     this.refreshSearchLocal();
   }
@@ -4639,16 +4635,15 @@ struct Index {
   private refreshSearchLocal(): void {
     if (!this.searchActive()) { return; }
     this.invalidateSearchLocal();
-    if (!this.searchLocalRunning) { this.runSearchLocal(); }
+    this.runSearchLocal();
   }
   private async runSearchLocal(): Promise<void> {
-    if (this.searchLocalRunning) { return; }
-    this.searchLocalRunning=true;
+    if(!this.searchOwner.beginLocal()){return;}
     let processed=-1;
     try {
       while (this.searchActive() && processed!==this.searchRows.work.local.version()) {
         processed=this.searchRows.work.local.version();
-        const scope=this.currentSearchAccount(), query=this.title.trim(), submitted=this.searchSubmitted;
+        const scope=this.currentSearchAccount(), query=this.title.trim(), submitted=this.searchUi.submitted;
         const options=this.searchOptions, language=this.presentationLanguage, version=processed;
         const current=(): boolean=>this.searchActive() && version===this.searchRows.work.local.version() &&
           scope===this.currentSearchAccount() && query===this.title.trim() && language===this.presentationLanguage;
@@ -4671,24 +4666,25 @@ struct Index {
           local.finish(consumer);
           if (!current()) { continue; }
           this.results=rows;
-          if (!submitted) { this.searchStatus='本地建议 · '+rows.length+' 部'; }
-          else if (this.searching) { this.searchStatus='本地结果 · '+rows.length+' 部，正在搜索网络…'; }
-        } catch (error) { if (current()) { const local=this.searchRows.work.local;local.finish(local.consumer(),'local');this.searchStatus='本地搜索暂不可用。'; } }
+          if (!submitted) { this.setSearchPhase(false,'本地建议 · '+rows.length+' 部'); }
+          else if (this.searchUi.busy) { this.setSearchPhase(true,'本地结果 · '+rows.length+' 部，正在搜索网络…'); }
+        } catch (error) { if (current()) { const local=this.searchRows.work.local;local.finish(local.consumer(),'local');this.setSearchPhase(this.searchUi.busy,'本地搜索暂不可用。'); } }
       }
-    } finally { this.searchLocalRunning=false; }
+    } finally { this.searchOwner.finishLocal(); }
   }
   private async search(): Promise<void> {
     if (!this.searchActive() || this.setupBusy || !this.title.trim()) { return; }
     const query=this.title.trim(), client=this.clientId, scope=this.currentSearchAccount();
-    this.cancelSearchRead();
     const lane=this.searchRows.work.remote;
-    const consumer=lane.consumer();
+    if(!client){this.cancelSearchRead();}
+    const consumer=client?lane.begin(JSON.stringify([scope,client,query])):lane.consumer();
+    if(!consumer){return;}
     const token=this.searchGeneration.begin();
     const current=(): boolean=>this.searchGeneration.current(token) && lane.current(consumer) && this.searchActive() &&
       client===this.clientId && scope===this.currentSearchAccount() && query===this.title.trim();
-    this.searchSubmitted=true; this.resetSearchRemote(); this.searchOptions=defaultSearch();
-    this.searching=!!client; this.searchStatus=client ? '读取本地结果…' : '本地搜索（未配置网络）';
-    if(client){lane.start(consumer,JSON.stringify([scope,client,query]));}
+    this.searchOwner.submit(!!client,client ? '读取本地结果…' : '本地搜索（未配置网络）');this.publishSearchUi();
+    this.resetSearchRemote(); this.searchOptions=defaultSearch();
+    let accepted=false;
     this.refreshSearchLocal();
     try {
       const repo=await this.searchRepository();
@@ -4697,8 +4693,7 @@ struct Index {
       const rows=await repo.remote(client,query,consumer);
       if (!current()) { return; }
       this.searchController.acceptRemote(rows);this.publishSearch();
-      lane.finish(consumer);this.searching=false;
-      this.searchStatus='网络搜索完成';
+      lane.finish(consumer);accepted=true;this.setSearchPhase(false,'网络搜索完成');
       this.refreshSearchLocal();
       // Persist only public metadata under the captured verified scope.
       try { await repo.rememberCatalog(scope,rows); } catch (error) {}
@@ -4707,9 +4702,9 @@ struct Index {
         if (current()) { this.loadSearchHistory(); }
       }
     } catch (error) {
-      if (current()) { lane.finish(consumer,'network');this.searching=false; this.searchStatus='网络搜索失败，保留本地结果。'; }
+      if (current()) { lane.finish(consumer,'network');this.setSearchPhase(false,'网络搜索失败，保留本地结果。'); }
     } finally {
-      if (current()) { if(lane.snapshot().loading){lane.finish(consumer);}this.searching=false; this.refreshSearchLocal(); }
+      if (current()) { if(lane.snapshot().loading){lane.finish(consumer);}this.setSearchPhase(false,this.searchUi.status); if(!accepted){this.refreshSearchLocal();} }
     }
   }
   private async rememberSearchDiscovery(scope: string,rows: DiscoverItem[]): Promise<void> {
@@ -4731,17 +4726,11 @@ struct Index {
   }
   private resetDiscover(): void {
     this.cancelDiscoverRead();
-    this.discoverFeed = undefined;
-    this.discoverFeedKey = '';
+    this.discoverOwner.clearFeed();
     this.discoverMemo.clear();
     this.discoverRows.replace([],[],[]);
     this.discoverItems = [];
-    this.discoverPage = 1;
-    this.discoverShownPage = 1;
-    this.discoverPages = 0;
-    this.discoverTotal = 0;
-    this.discoverBusy = false;
-    this.discoverStatus = '';
+    this.discoverOwner.resetUi();this.publishDiscoverUi();
   }
   private restoreDiscoverOptions(): void {
     this.discoverOptions = this.settings?.loadDiscoverOptions(this.mediaMode) ?? defaultDiscover();
@@ -4774,31 +4763,29 @@ struct Index {
       kind === this.mediaMode && this.pageVisible && !this.selectedMedia && this.tab === 'discover' && this.discoverOptions === options && account===this.currentSearchAccount();
     const publish = (feed: DiscoverFeed, fresh: boolean): void => {
       if (!current()) { return; }
-      this.discoverFeed = feed;
-      this.discoverFeedKey = key;
-      this.discoverMemo.clear();
-      this.discoverItems = feed.items;
-      this.rememberSearchDiscovery(this.currentSearchAccount(),feed.items);
-      this.discoverPage = page;
-      this.discoverStatus = fresh ? '本地榜单已就绪' : '显示本地旧榜单，正在更新…';
-      this.requestPresentation();
+      const changed=this.discoverOwner.acceptFeed(key,feed);
+      this.setDiscoverPage(page);
+      this.setDiscoverPhase(this.discoverUi.busy,fresh ? '本地榜单已就绪' : '显示本地旧榜单，正在更新…');
+      if(changed){
+        this.discoverMemo.clear();
+        this.discoverItems = feed.items;
+        this.rememberSearchDiscovery(account,feed.items);
+      }
     };
-    if (this.discoverFeed && this.discoverFeedKey === key) {
-      if (!force && discoverFresh(this.discoverFeed,Date.now())) {
-        this.discoverPage = page;
-        this.discoverStatus = '本地榜单已就绪';
-        lane.finish(consumer);this.discoverBusy = false;
+    if (this.discoverOwner.feed && this.discoverOwner.feedKey === key) {
+      if (!force && discoverFresh(this.discoverOwner.feed,Date.now())) {
+        this.setDiscoverPage(page);
+        lane.finish(consumer);this.setDiscoverPhase(false,'本地榜单已就绪');
         this.requestPresentation();
         return;
       }
-      publish(this.discoverFeed,false);
+      publish(this.discoverOwner.feed,false);
     } else {
-      this.discoverFeed = undefined; this.discoverFeedKey = ''; this.discoverMemo.clear();
+      this.discoverOwner.clearFeed(); this.discoverMemo.clear();
       this.discoverRows.replace([],[],[]);
-      this.discoverItems = []; this.discoverTotal = 0; this.discoverPages = 0; this.discoverShownPage = 1;
+      this.discoverItems = []; this.setDiscoverSummary(0,1,0);
     }
-    this.discoverBusy = true;
-    if (!this.discoverFeed) { this.discoverStatus = '正在读取本地榜单…'; }
+    this.setDiscoverPhase(true,this.discoverOwner.feed?this.discoverUi.status:'正在读取本地榜单…');
     try {
       if (!this.discoverRepo) { this.discoverRepo = openDiscover(this.context()); }
       const repo = await this.discoverRepo;
@@ -4807,13 +4794,13 @@ struct Index {
       if (!current()) { return; }
       publish(feed,true);
     } catch (error) {
-      if (current()) { lane.finish(consumer,'network');this.discoverStatus = this.discoverFeed ? '网络更新失败，保留本地榜单。' : '榜单不可用，请检查网络或 Trakt 权限后重试。'; }
+      if (current()) { lane.finish(consumer,'network');this.setDiscoverPhase(false,this.discoverOwner.feed ? '网络更新失败，保留本地榜单。' : '榜单不可用，请检查网络或 Trakt 权限后重试。'); }
     } finally {
-      if (current()) { if(lane.snapshot().loading){lane.finish(consumer);}this.discoverBusy = false; this.requestPresentation(); }
+      if (current()) { if(lane.snapshot().loading){lane.finish(consumer);}this.setDiscoverPhase(false,this.discoverUi.status); this.requestPresentation(); }
     }
   }
   private async applyDiscover(options: DiscoverOptions): Promise<void> {
-    if (!validDiscoverOptions(options)) { this.discoverStatus = '筛选无效，请使用下方列出的类型或电视网代码。'; return; }
+    if (!validDiscoverOptions(options)) { this.setDiscoverPhase(this.discoverUi.busy,'筛选无效，请使用下方列出的类型或电视网代码。'); return; }
     const kind = this.mediaMode;
     this.resetDiscover();
     this.discoverOptions = options;
@@ -4822,7 +4809,7 @@ struct Index {
     this.discoverNetworkDraft = options.networks.join(',');
     this.loadDiscover();
     try { await this.settings?.saveDiscoverOptions(kind,options); }
-    catch (error) { if (kind === this.mediaMode && this.discoverOptions === options) { this.discoverStatus = '筛选已应用，但设置未保存。'; } }
+    catch (error) { if (kind === this.mediaMode && this.discoverOptions === options) { this.setDiscoverPhase(this.discoverUi.busy,'筛选已应用，但设置未保存。'); } }
   }
   private changeDiscover(mode: string): void {
     if (mode === this.discoverMode) { return; }
@@ -4839,7 +4826,7 @@ struct Index {
     if (this.discoverOptions.hideCollection && (!this.ready || (this.hasAccount() && !this.displayCloud()))) { return discoverPage([],1); }
     const now = Date.now();
     const day = new Date(now).toISOString().substring(0,10);
-    const key = JSON.stringify([this.discoverFeedKey,this.discoverFeed?.fetchedAt ?? 0,this.discoverMode,this.discoverOptions.hideCollection,
+    const key = JSON.stringify([this.discoverOwner.feedKey,this.discoverOwner.feed?.fetchedAt ?? 0,this.discoverMode,this.discoverOptions.hideCollection,
       this.libraryRevision,this.displayRevisions.collection,this.currentProgressScope(),day]);
     let rows = this.discoverMemo.get(key,now);
     if (!rows) {
@@ -4917,14 +4904,14 @@ struct Index {
           FilterChip({label:this.discoverOptions.hideCollection?'隐藏已收藏':'全部影视',selected:this.discoverOptions.hideCollection,onSelect:()=>{this.applyDiscover({mode:this.discoverMode,genres:this.discoverOptions.genres,networks:this.discoverOptions.networks,hideCollection:!this.discoverOptions.hideCollection});}})
         }.width('100%')
         Row({space:4}){
-          if(this.discoverStatus){Text(this.discoverStatus).fontSize(12).fontColor($r('app.color.showly_secondary')).layoutWeight(1)}else{Blank()}
-          QuietAction({label:this.discoverBusy?'加载中…':'刷新榜单',available:!this.discoverBusy&&!this.setupBusy,onTap:()=>{this.loadDiscover(this.discoverPage,true);}})
+          if(this.discoverUi.status){Text(this.discoverUi.status).fontSize(12).fontColor($r('app.color.showly_secondary')).layoutWeight(1)}else{Blank()}
+          QuietAction({label:this.discoverUi.busy?'加载中…':'刷新榜单',available:!this.discoverUi.busy&&!this.setupBusy,onTap:()=>{this.loadDiscover(this.discoverUi.page,true);}})
         }.width('100%')
         if (this.discoverOptions.hideCollection && (!this.ready || (this.hasAccount() && !this.displayCloud()))) {
           Text('个人库尚未核对，收藏筛选暂不可用；可选择显示已收藏查看公共榜单。').fontSize(12).width('100%')
           this.librarySyncNotice()
-        } else { Text('共 '+this.discoverTotal+' 部').fontSize(12).width('100%') }
-        if(this.discoverBusy){LoadingProgress().width(24).height(24)}
+        } else { Text('共 '+this.discoverUi.total+' 部').fontSize(12).width('100%') }
+        if(this.discoverUi.busy){LoadingProgress().width(24).height(24)}
       }
         }.width('100%')
       }
@@ -6305,7 +6292,7 @@ struct Index {
         if (this.episodePage) { await this.loadLocalEpisodes(this.selectedMedia,true); }
         else { await this.openDetail(this.selectedMedia, true); }
       } else if (this.tab === 'discover') {
-        await this.loadDiscover(this.discoverPage,true);
+        await this.loadDiscover(this.discoverUi.page,true);
       } else if (this.tab === 'library') {
         if (this.signedIn) { await this.loadCloud(); } else { await this.loadNextShows(); }
         if (this.collectionGrid) { await this.loadCollectionPosters(); }
@@ -7362,7 +7349,7 @@ struct Index {
     if (value==='search' || value==='account' || value==='cloud' || value==='statistics') { this.rememberScroll(); }
     if (this.tab === 'progress' || this.tab === 'discover' || this.tab === 'library') { this.returnTab = this.tab; }
     this.closeDetail();
-    if (this.tab === 'discover' && value !== 'discover') { this.cancelDiscoverRead(); this.discoverBusy = false; }
+    if (this.tab === 'discover' && value !== 'discover') { this.cancelDiscoverRead(); this.setDiscoverPhase(false,this.discoverUi.status); }
     if (this.tab === 'library' && value !== 'library') {
       this.closeVisualFilters();
       if(this.collectionBusy){this.resetCollection();}
@@ -7371,7 +7358,7 @@ struct Index {
     this.tab = value;
     if (value === 'cloud') { this.advancedSync = false; this.quickSettingsOpen=false; }
     if (value === 'progress') { this.chooseProgressMode(this.progressMode); }
-    if (value === 'discover' && !this.discoverBusy) { this.loadDiscover(this.discoverPage); }
+    if (value === 'discover' && !this.discoverUi.busy) { this.loadDiscover(this.discoverUi.page); }
     if (value === 'library' && this.episodeReady && this.ready) {
       if (this.signedIn) { this.requestObservation(); }
       else if (!this.libraryEvidence.length) { this.loadNextShows(); }
@@ -7581,7 +7568,7 @@ struct Index {
           if(this.title){QuietAction({label:'清空',onTap:()=>{this.changeSearchText('');}})}
         }.width('100%')
         Row({ space: 8 }) {
-          QuietAction({label:this.searching?'重新搜索':'搜索',available:!this.setupBusy&&this.title.trim().length>0,onTap:()=>{this.search();}})
+          QuietAction({label:this.searchUi.busy?'重新搜索':'搜索',available:!this.setupBusy&&this.title.trim().length>0,onTap:()=>{this.search();}})
           QuietAction({label:'手动添加',available:this.ready&&!this.saving&&!this.cloudBusy&&this.title.trim().length>0,onTap:()=>{
               const title: string = this.title.trim();
               const item: Media = { id: 'local:' + title.toLowerCase(), title: title,
@@ -7589,12 +7576,12 @@ struct Index {
               this.add(item);
             }})
         }.width('100%')
-        if (!this.title.trim() && this.searchRecents.length) {
+        if (!this.title.trim() && this.searchUi.recents.length) {
           Row({space:8}) {
             Text('最近搜索').layoutWeight(1)
             QuietAction({label:'清除历史',onTap:()=>{this.clearSearchHistory();}})
           }.width('100%')
-          ForEach(this.searchRecents,(query: string)=>{
+          ForEach(this.searchUi.recents,(query: string)=>{
             Row({space:8}){Text(query).fontSize(14).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis}).layoutWeight(1);Text('›').fontSize(18)}.width('100%').height(40).onClick(()=>{this.changeSearchText(query);this.search();})
           })
         }
@@ -7604,7 +7591,7 @@ struct Index {
             FilterChip({label:'剧集',selected:this.searchOptions.kind==='show',onSelect:()=>{this.changeSearchOptions('show',this.searchOptions.sort,this.searchOptions.descending);}})
             FilterChip({label:'电影',selected:this.searchOptions.kind==='movie',onSelect:()=>{this.changeSearchOptions('movie',this.searchOptions.sort,this.searchOptions.descending);}})
           }.width('100%')
-          if (this.searchSubmitted) {
+          if (this.searchUi.submitted) {
             Flex({wrap:FlexWrap.Wrap}) {
               FilterChip({label:'相关度',selected:this.searchOptions.sort==='rank',onSelect:()=>{this.changeSearchOptions(this.searchOptions.kind,'rank',this.searchOptions.descending);}})
               FilterChip({label:'名称',selected:this.searchOptions.sort==='title',onSelect:()=>{this.changeSearchOptions(this.searchOptions.kind,'title',this.searchOptions.descending);}})
@@ -7613,16 +7600,16 @@ struct Index {
             }.width('100%')
           }
         }
-        if(this.searchSubmitted&&this.searchSnapshot.remoteReady){
+        if(this.searchUi.submitted&&this.searchSnapshot.remoteReady){
           Row({space:6}){
             FilterChip({label:'网络结果',selected:!this.searchSnapshot.offline,onSelect:()=>{this.chooseSearchSource(false);}})
             FilterChip({label:'本地补充',selected:this.searchSnapshot.offline,onSelect:()=>{this.chooseSearchSource(true);}})
           }.width('100%')
         }
-        if(this.searching){LoadingProgress().width(22).height(22)}
-        Text(this.searchStatus).fontSize(13)
-        if(!this.searching&&this.searchStatus.includes('失败')){Button('重试网络搜索').fontSize(12).onClick(()=>{this.search();})}
-        if(this.searchSubmitted&&!this.searching&&!this.results.length){Text(this.searchSnapshot.remoteReady&&!this.searchSnapshot.offline?'网络无匹配结果':'本地无匹配结果').fontSize(12)}
+        if(this.searchUi.busy){LoadingProgress().width(22).height(22)}
+        Text(this.searchUi.status).fontSize(13)
+        if(!this.searchUi.busy&&this.searchUi.status.includes('失败')){Button('重试网络搜索').fontSize(12).onClick(()=>{this.search();})}
+        if(this.searchUi.submitted&&!this.searchUi.busy&&!this.results.length){Text(this.searchSnapshot.remoteReady&&!this.searchSnapshot.offline?'网络无匹配结果':'本地无匹配结果').fontSize(12)}
         }.width('100%')
       }
         LazyForEach(this.searchRows, (item: Media) => {
@@ -7739,10 +7726,10 @@ struct Index {
               .onChange((value: string) => { this.draftId = value; })
               .enabled(!this.setupBusy && !this.authBusy)
             Button('验证、保存并登录 Trakt')
-              .enabled(this.settingsReady && !this.setupBusy && !this.authBusy && !this.searching && this.draftId.trim().length > 0)
+              .enabled(this.settingsReady && !this.setupBusy && !this.authBusy && !this.searchUi.busy && this.draftId.trim().length > 0)
               .onClick(() => { this.applyClient(true); })
             Button('仅验证并保存')
-              .enabled(this.settingsReady && !this.setupBusy && !this.authBusy && !this.searching && this.draftId.trim().length > 0)
+              .enabled(this.settingsReady && !this.setupBusy && !this.authBusy && !this.searchUi.busy && this.draftId.trim().length > 0)
               .onClick(() => { this.applyClient(false); })
             if (this.clientId) {
               Button('取消编辑').enabled(!this.setupBusy && !this.cloudBusy && !this.syncBusy)
@@ -7769,11 +7756,11 @@ struct Index {
             if (this.hasAccount()) {
               Button('断开本机登录').enabled(!this.setupBusy && !this.cloudBusy && !this.syncBusy).onClick(() => { this.disconnectSyncAccount(); })
             }
-            Button('修改 Client ID').enabled(!this.setupBusy && !this.searching && !this.cloudBusy && !this.syncBusy).onClick(() => {
+            Button('修改 Client ID').enabled(!this.setupBusy && !this.searchUi.busy && !this.cloudBusy && !this.syncBusy).onClick(() => {
               this.draftId = this.clientId;
               this.configuring = true;
             })
-            Button('清除 Client ID 与本机授权').enabled(!this.setupBusy && !this.searching && !this.cloudBusy && !this.syncBusy)
+            Button('清除 Client ID 与本机授权').enabled(!this.setupBusy && !this.searchUi.busy && !this.cloudBusy && !this.syncBusy)
               .onClick(() => { this.clearClient(); })
           }
           Text('登录使用 Trakt 官方浏览器页面。').fontSize(12)

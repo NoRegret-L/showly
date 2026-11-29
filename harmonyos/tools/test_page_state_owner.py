@@ -11,15 +11,35 @@ with tempfile.TemporaryDirectory() as tmp:
 interface DataChangeListener { onDataReloaded():void; onDataAdd(i:number):void; onDataDelete(i:number):void; onDataMove(i:number,j:number):void; onDataChange(i:number):void; }
 interface IDataSource { totalCount():number; getData(i:number):unknown; registerDataChangeListener(l:DataChangeListener):void; unregisterDataChangeListener(l:DataChangeListener):void; }
 """)
-    subprocess.run(["tsc","--strict","--target","ES2020","--module","commonjs","arkui.d.ts","PageStateOwner.ts","CollectionViewOwner.ts","VisualFilters.ts"],cwd=work,check=True)
+    subprocess.run(["tsc","--strict","--target","ES2020","--module","commonjs","arkui.d.ts","PageStateOwner.ts","CollectionViewOwner.ts","VisualFilters.ts","BrowsePageOwner.ts"],cwd=work,check=True)
     (work/"test.cjs").write_text("""
 const assert=require('node:assert/strict');
 const {PageStateOwner,PageWorkSet,PageSortJobs}=require('./PageStateOwner');
 const {planListDiff}=require('./ListDiff');
+const {DiscoverPageOwner,SearchPageOwner}=require('./BrowsePageOwner');
 const {CollectionViewOwner,COLLECTION_NETWORK_GROUPS,COLLECTION_GENRES,toggleCollectionSelection,CollectionDependencyVersions,CollectionMetadataVersions,CollectionRatingRequest,CollectionRecoveryOwner,emptyCollectionUi,collectionUiNext,collectionSpoilerText,progressRatingSpoilerText,COLLECTION_RECENT_AMOUNTS,validCollectionRecentAmount,collectionEmptyText}=require('./CollectionViewOwner');
 const {ConsumerReadFlight}=require('./ReadFlight');
 const {visualFilterAllowed,visualFilterMatches,filterDraftToggle,discoverGenreLabel}=require('./VisualFilters');
 (async()=>{
+ const discover=new DiscoverPageOwner(),search=new SearchPageOwner();
+ for(const size of [393,10000]){
+  const feed={fetchedAt:1,items:Array.from({length:size},(_,i)=>({media:{id:'show:'+i,kind:'show',title:'title'+i,year:2020,watched:false},posterUrls:[],posterUri:'',rating:0}))};
+  for(let i=0;i<100;i++){
+   discover.clearFeed();discover.resetUi();search.resetUi();
+   const initial=discover.snapshot();discover.phase(false,'');assert.strictEqual(discover.snapshot(),initial);
+   assert(discover.acceptFeed('client-A',feed));assert(!discover.acceptFeed('client-A',feed));
+   discover.phase(true,'loading');const pending=discover.snapshot();discover.summary(size,1,1);
+   assert.equal(pending.total,0);assert.equal(discover.snapshot().total,size);
+   const sr=search.snapshot();search.submit(true,'loading');assert.equal(sr.submitted,false);
+   const token=search.generation.begin();search.generation.cancel();assert(!search.generation.current(token));
+   const h=search.history.begin();search.history.cancel();assert(!search.history.current(h));
+   search.recents(['query']);const snap=search.snapshot();search.recents(['query']);assert.strictEqual(search.snapshot(),snap);
+   assert(search.beginLocal());assert(!search.beginLocal());search.finishLocal();assert(search.beginLocal());search.finishLocal();
+   search.resetQuery();assert.deepEqual(search.snapshot().recents,['query']);search.resetUi();assert.deepEqual(search.snapshot().recents,[]);
+   assert.equal(discover.snapshot().busy,true);
+  }
+ }
+ console.log('Build113 browse owners: 393/10k, 200 cycles, equal snapshot suppression, isolated publication, feed reuse and stale search/history generations passed (host)');
  for(const [kind,tab] of [['progress','progress'],['discover','discover'],['collection','library']]){
   const scope='account-A:'+tab+':show:next:mine';
   assert(visualFilterAllowed(kind,tab,'next','mine'));
@@ -321,3 +341,10 @@ assert "this.collectionSpoilerDetails(row.media)" in page
 assert "if(!this.progressTapReveal){return;}" in (root/"pages/Index.ets").read_text()
 assert "JSON.stringify([this.currentProgressScope(),row.media.id,row.episode.id,field])" in (root/"pages/Index.ets").read_text()
 print("Progress rating visibility, masking, reveal and account-scoped reveal wiring passed")
+
+assert "@State discoverUi:DiscoverUiSnapshot" in page and "@State searchUi:SearchUiSnapshot" in page
+assert "if(!consumer){return;}" in page and "lane.begin(JSON.stringify([scope,client,query]))" in page
+assert "this.searchOwner.beginLocal()" in page and "this.searchOwner.finishLocal()" in page
+assert "this.discoverOwner.acceptFeed(key,feed)" in page and "if(!accepted){this.refreshSearchLocal();}" in page
+assert "this.searchHistoryGeneration.cancel();this.invalidateSearchLocal();" in page
+assert "private onDiscoverViewChanged(): void { if (this.pageVisible && !this.selectedMedia && this.tab==='discover') { this.requestPresentation(); } }" in page
