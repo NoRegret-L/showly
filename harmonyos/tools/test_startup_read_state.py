@@ -32,7 +32,10 @@ assert "this.rebaseReadSnapshot(cached,-1)" in page
 assert "this.signedIn && !this.activeCloud())" in page
 assert "this.activeCloud() === snapshot && this.cloudUuid === uuid && this.canEditLibrary()" in page
 assert "const source=this.displayCloud()" in page
-assert "this.nextStatus='进度读取已结束，请刷新核对。'" in page
+local_read=page.split("  private async loadNextShows()",1)[1].split("  private currentProgressScope()",1)[0]
+assert "if (currentIdentity()&&this.progressUi.status==='正在读取本机追剧进度…') { this.setNextStatus('进度读取已结束，请刷新核对。'); }" in local_read
+assert "const currentIdentity=():boolean=>this.clientId===clientId && this.hasAccount()===expected && traktAuth.cachedAccount(clientId)===identity;" in local_read
+assert "this.progressOwner.status(value);this.publishProgressUi();" in page
 assert "this.projectionPending=false; this.loadNextShows(); return;" in page
 assert "await store.saveReadCheckpoints(account.uuid, result.matches)" in page
 assert "saveRefresh(clientId,record.refreshToken,uuid)" in auth

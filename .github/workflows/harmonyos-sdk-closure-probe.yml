@@ -1,5 +1,5 @@
 name: HarmonyOS SDK traced dependency closure
-# Build114: re-trace released Build113 and the regression-contract correction at the exact current source SHA.
+# Build114: re-trace released Build113 and final startup-state regression-contract correction at the exact current source SHA.
 on:
   push:
     branches: [harmonyos-bootstrap, harmonyos-build114]
