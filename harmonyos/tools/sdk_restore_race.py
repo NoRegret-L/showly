@@ -10,7 +10,7 @@ scripts={
 set -euo pipefail
 [[ "$PIN_KEY" =~ ^closure-6\.1\.1\.280-Linux-X64-([a-f0-9]{40})-([0-9]+)-([0-9]+)$ ]]
 source=${BASH_REMATCH[1]}; run=${BASH_REMATCH[2]}; attempt=${BASH_REMATCH[3]}
-gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$source" --arg repo "$GITHUB_REPOSITORY" --argjson attempt "$attempt" '.conclusion=="success" and .head_sha==$sha and .head_repository.full_name==$repo and .run_attempt==$attempt and .path==".github/workflows/harmonyos-sdk-closure-probe.yml"' >/dev/null
+bash "$GITHUB_WORKSPACE/harmonyos/tools/sdk_candidate_run.sh" "$source" "$run" "$attempt"
 start=$(date +%s%N)
 if [[ -n "${PIN_ARTIFACT:-}" && -n "${PIN_OUTER_SHA:-}" ]]; then
   [[ "${PIN_ARTIFACT:-}" =~ ^[0-9]+$ && "${PIN_OUTER_SHA:-}" =~ ^[a-f0-9]{64}$ ]]

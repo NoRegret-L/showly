@@ -74,12 +74,10 @@ jobs:
           if [[ ! -f "$pin" ]]; then exit 0; fi
           mapfile -t lines < "$pin"
           [[ ${#lines[@]} == 2 && "${lines[0]}" =~ ^closure-6\.1\.1\.280-Linux-X64-[a-f0-9]{40}-[0-9]+-[0-9]+$ && "${lines[1]}" =~ ^[a-f0-9]{64}$ ]] || exit 1
-          if bash harmonyos/tools/sdk_probe39_pin.sh; then
-            echo "Probe39 independently pinned proof verified" >> "$GITHUB_STEP_SUMMARY"
+          if bash harmonyos/tools/sdk_probe40_pin.sh; then
+            echo "Probe40 current-candidate independently pinned proof verified" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::notice::Probe39 proof unavailable; retain previous trusted pin."
-            echo "key=${lines[0]}" >> "$GITHUB_OUTPUT"
-            echo "sha=${lines[1]}" >> "$GITHUB_OUTPUT"
+            echo "::notice::Probe40 proof unavailable; use full independently verified SDK."
           fi
       - name: Restore independently pinned SDK candidate
         if: steps.closure-pin.outputs.key != ''
@@ -346,6 +344,26 @@ jobs:
           # Never overwrite or move an existing release/tag. A retry after a
           # failed draft requires maintainer inspection, not automatic cleanup.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # This Build116 infrastructure-only follow-up must not mutate its
+            # already-published immutable release. Verify exact tag and compare
+            # changed paths against a closed allowlist before no-op.
+            if [[ "$TAG" == harmonyos-v0.9.3.92-b116 && "$GITHUB_REF_NAME" == harmonyos-build116 ]]; then
+              released="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')"
+              [[ "$released" == a8db92179c3d3a73722f34e54b6a475bbe0f8e7a ]]
+              gh api "repos/$GITHUB_REPOSITORY/compare/$released...$GITHUB_SHA" | jq -e '
+                .status=="ahead" and (.files|length)>0 and (.files|length)<300 and
+                all(.files[]; .filename as $p | [
+                  ".github/workflows/harmonyos-bootstrap.yml",
+                  ".github/workflows/harmonyos-sdk-closure-probe.yml",
+                  "harmonyos/ci/sdk-closure-pin.txt",
+                  "harmonyos/tools/sdk_candidate_run.sh",
+                  "harmonyos/tools/sdk_probe40_pin.sh",
+                  "harmonyos/tools/sdk_restore_race.py",
+                  "harmonyos/docs/BUILD116_ANNOUNCEMENTS.md"
+                ]|index($p)!=null)' >/dev/null
+              echo "Build116 release unchanged; infrastructure-only verification" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
             echo "::error::Release already exists. Inspect it; increment versionCode for a new build."
             exit 1
           fi
