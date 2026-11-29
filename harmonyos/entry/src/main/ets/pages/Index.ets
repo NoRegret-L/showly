@@ -645,7 +645,6 @@ struct Index {
   @State searchUi:SearchUiSnapshot=this.searchOwner.snapshot();
   private publishSearchUi():void{const next=this.searchOwner.snapshot();if(next!==this.searchUi){this.searchUi=next;}}
   private setSearchPhase(busy:boolean,status:string):void{this.searchOwner.phase(busy,status);this.publishSearchUi();}
-  private setSearchSubmitted(value:boolean):void{this.searchOwner.submitted(value);this.publishSearchUi();}
   private setSearchRecents(rows:string[]):void{this.searchOwner.recents(rows);this.publishSearchUi();}
   @State searchOptions: SearchOptions = defaultSearch();
   private searchRepo?: Promise<SearchRead>;

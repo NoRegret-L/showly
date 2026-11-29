@@ -1,5 +1,5 @@
 name: HarmonyOS SDK traced dependency closure
-# Build107: root-level filter lifecycle regression and independent native closure verification.
+# Build113: re-trace released Build112 and corrected browse-owner source, with the verified Node24 portable archive.
 on:
   push:
     branches: [harmonyos-bootstrap, harmonyos-build113]

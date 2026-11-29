@@ -97,7 +97,7 @@ console.log('100 route cycles per primary page, detail-list identity/visibility 
 discover=p.split("  discoverCard(item: DiscoverItem, gridSlot:string) {",1)[1].split("  discoverFilterSheet()",1)[0]
 assert "PosterTile({" in discover and "this.artwork(item.media)" in discover
 assert "this.showProgressActions(item.media)" in discover and "this.viewportChanged(" in discover
-assert "this.loadDiscover(this.discoverPage,true)" in p
+assert "this.loadDiscover(this.discoverUi.page,true)" in p
 search=p.split("  searchView() {",1)[1].split("  visualFilterLayer()",1)[0]
 for key in ("posterImage(item,67,100)","LazyForEach(this.searchRows","this.search()","this.add(item)","this.changeSearchOptions(","this.chooseSearchSource(","this.clearSearchHistory()","this.changeMediaIntent(item,'watchlist','yes')","this.canEditLibrary()","viewportChanged"):
     assert key in search
