@@ -88,7 +88,14 @@ assert "this.listRevision" not in page
 assert "this.displayRevisions.showsChanged()" in page and "this.displayRevisions.moviesChanged()" in page
 assert "this.displayRevisions.collectionChanged()" in page
 assert "this.flagVersion('show')" in page and "this.hiddenVersion('show')" in page
-assert page.count("differ,current)")==8
+# Seven ordinary surfaces and one stricter history publication guard.
+# History additionally fences cloud identity, membership/media versions and store revision.
+assert page.count("differ,current)")==7
+assert page.count("differ,historyCurrent)")==1
+history=page.split("if(this.scrollSlot()==='history'){",1)[1].split("if (this.tab === 'discover')",1)[0]
+assert "this.historyRows.submit(" in history and "differ,historyCurrent)" in history
+assert "const historyCurrent=():boolean=>current()&&cloud===this.displayCloud()&&memberRevision===this.libraryRevision&&mediaVersion===this.mediaInput.version()&&store.projectionReadable(storeRevision)" in history
+assert "if(!historyCurrent()){return;}" in history and "if(committed&&historyCurrent()" in history
 # Three successful publication guards plus an independent collection error guard.
 assert page.count("if (!this.sortJobs.current(slot,token)")==3
 collection_sort=page.split("  private async runCollectionSort(",1)[1].split("  private collectionEntries()",1)[0]
