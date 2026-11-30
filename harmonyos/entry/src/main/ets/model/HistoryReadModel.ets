@@ -1,6 +1,6 @@
 import { Media } from './Media';
-import { FullEpisodeCatalog, ScheduledSeason, ScheduledEpisode } from './ShowCatalog';
-import { RemoteShowObservation } from './RemoteObservation';
+import { FullEpisodeCatalog, ScheduledSeason, ScheduledEpisode, scheduleEpisodes } from './ShowCatalog';
+import { RemoteShowObservation, RemotePlayPosition } from './RemoteObservation';
 import { ReadCheckpoint, ReadDecision, resolveEpisodes } from './EffectiveState';
 import { CommonEntry } from './ThreeWay';
 import { TimedDecision, ProgressEpisode, progressSource } from './ProgressRules';
@@ -29,14 +29,27 @@ export function readHistorySource(input:HistoryReadInput):HistoryReadResult {
   const common=new Map<string,CommonEntry>();
   for(const cp of input.checkpoints){checkpoints.set(cp.id,cp);}
   for(const entry of input.common){common.set(entry.id,entry);}
-  const effective=resolveEpisodes(full,input.remote,input.cloudActive,input.localIds,input.decisions,checkpoints,common);
-  if(!effective.complete){return {row:{media:input.media},incomplete:true};}
-  const source=progressSource(full,effective.ids,input.remote,input.timed,checkpoints,input.cloudActive);
+  // A missing remote position cannot establish a negative fact about other rows.
+  // Retain matched remote positives and explicit unacknowledged local positives.
+  const positions=new Set<string>(scheduleEpisodes(full).map((e:ScheduledEpisode)=>e.season+':'+e.number));
+  const matched=(input.remote?.positions??[]).filter((r:RemotePlayPosition)=>r.season===0||positions.has(r.season+':'+r.number));
+  const partial=!!input.remote&&matched.length!==input.remote.positions.length;
+  let remote=input.remote;
+  let decisions=input.decisions;
+  if(partial&&remote){
+    const positive=new Set<string>(matched.map((r:RemotePlayPosition)=>r.season+':'+r.number));
+    const knownPositive=new Set<number>(scheduleEpisodes(full).filter((e:ScheduledEpisode)=>positive.has(e.season+':'+e.number)).map((e:ScheduledEpisode)=>e.id));
+    decisions=decisions.filter((d:ReadDecision)=>knownPositive.has(d.episodeId)||(d.watched&&checkpoints.get(d.episodeId)?.seq!==d.seq));
+    remote={id:remote.id,title:remote.title,year:remote.year,watchedEpisodes:remote.watchedEpisodes,updatedAt:remote.updatedAt,positions:matched};
+  }
+  const effective=resolveEpisodes(full,remote,input.cloudActive,input.localIds,decisions,checkpoints,common);
+  const source=progressSource(full,effective.ids,remote,input.timed,checkpoints,input.cloudActive);
   source.media=input.media;
   const known=new Set<number>(source.episodes.map((e:ProgressEpisode)=>e.episode.id));
   const dated=new Set<number>(source.episodes.filter((e:ProgressEpisode)=>e.watchedAt>0).map((e:ProgressEpisode)=>e.episode.id));
-  const incomplete=input.localIds.some((id:number)=>!known.has(id))||input.decisions.some((d:ReadDecision)=>d.watched&&!known.has(d.episodeId))||
+  const incomplete=partial||!effective.complete||input.localIds.some((id:number)=>!known.has(id))||input.decisions.some((d:ReadDecision)=>d.watched&&!known.has(d.episodeId))||
     effective.ids.some((id:number)=>!dated.has(id));
+  source.episodes=source.episodes.filter((e:ProgressEpisode)=>e.watched);
   return {row:{media:input.media,source:source},incomplete:incomplete};
 }
 interface HistoryCachedRow {key:string;result:HistoryReadResult;}
@@ -48,6 +61,20 @@ export class HistoryReadIndex {
   clear():void{this.scope='';this.rows.clear();this.revision++;this.computed=0;}
   version():number{return this.revision;}
   computations():number{return this.computed;}
+  // Delta admission is owned by the independent commit fence. Unknown/global
+  // input changes call update() with the complete member set.
+  patch(scope:string,inputs:HistoryReadInput[],removed:string[]):HistoryReadResult[]{
+    if(scope!==this.scope){throw new Error('History delta scope mismatch');}
+    let changed=false;
+    for(const id of removed){if(this.rows.delete(id)){changed=true;}}
+    for(const input of inputs){
+      const id=input.media.id,key=JSON.stringify(input),old=this.rows.get(id);
+      if(old&&old.key===key){continue;}
+      this.rows.set(id,{key:key,result:readHistorySource(input)});this.computed++;changed=true;
+    }
+    if(changed){this.revision++;}
+    return Array.from(this.rows.values()).map((r:HistoryCachedRow)=>r.result);
+  }
   update(scope:string,inputs:HistoryReadInput[]):HistoryReadResult[]{
     if(scope!==this.scope){this.clear();this.scope=scope;}
     const next=new Map<string,HistoryCachedRow>();

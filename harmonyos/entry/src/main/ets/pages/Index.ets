@@ -2223,7 +2223,7 @@ struct Index {
     this.restoreScroll(slot);
   }
   private restoreScroll(slot: string): void {
-    if (this.gridPendingSlot===slot || !this.scrollAnchors.has(slot) || this.scrollSlot()!==slot) { return; }
+    if (!this.pageVisible || this.gridPendingSlot===slot || !this.scrollAnchors.has(slot) || this.scrollSlot()!==slot) { return; }
     const context=this.scrollContext(slot), anchor=this.scrollAnchors.pending(slot,context);
     const rows=this.scrollSource(slot), scroller=this.scrollController(slot);
     if (!anchor || !rows || !scroller || this.scrollScheduled===anchor || !resolveAnchor(anchor,context,rows)) { return; }
@@ -2232,7 +2232,7 @@ struct Index {
     // No guessed delay, retained page or repeated scroll timer.
     this.getUIContext().postFrameCallback(new RestoreScrollFrame(()=>{
       if (this.scrollScheduled===anchor) { this.scrollScheduled=undefined; }
-      if (this.gridPendingSlot===slot || this.scrollSlot()!==slot || this.scrollContext(slot)!==context || this.scrollAnchors.pending(slot,context)!==anchor) { return; }
+      if (!this.pageVisible || this.gridPendingSlot===slot || this.scrollSlot()!==slot || this.scrollContext(slot)!==context || this.scrollAnchors.pending(slot,context)!==anchor) { return; }
       const target=resolveAnchor(anchor,context,rows);
       if (!target) { return; }
       try {
@@ -2351,7 +2351,8 @@ struct Index {
   }
   private releaseInactiveCaches(pressure: boolean): void {
     if(pressure||!this.pageVisible||this.tab!=='library'||this.selectedMedia){this.clearCollectionFanart();}
-    if(pressure||this.scrollSlot()!=='history'){this.historyOwner.clear();this.historyRepository.clear();this.historyRows.replace([],[],[]);}
+    if(pressure){this.historyOwner.clear();this.historyRepository.clear();}
+    if(pressure||this.scrollSlot()!=='history'){this.historyRows.replace([],[],[]);}
     if(this.scrollSlot()!=='show'){this.progressRevealed.clear();}
     const residency=cacheResidency(this.pageVisible,this.tab,this.mediaMode,this.progressMode,!!this.selectedMedia);
     const generation=this.cacheLifecycle.generation();
@@ -7519,6 +7520,7 @@ struct Index {
   }
   private openSettingsMenu():void{this.navigate('account');this.chooseSettingsSection('menu');}
   private navigate(value: string): void {
+    if(!['progress','discover','library','search','account','cloud','statistics'].includes(value)){return;}
     this.closeVisualFilters();
     if(this.manualRunning&&value!=='cloud'){this.manualSignal.cancel();}
     this.watchSelection.clear();
@@ -8017,13 +8019,14 @@ struct Index {
         }
       }.width('100%').layoutWeight(1)
         .onRefreshing(() => { this.refreshPage(); })
-      if(primaryChromeVisible(this.tab,!!this.selectedMedia)){Divider().color($r('app.color.showly_line'))
+      if(primaryChromeVisible(this.tab,!!this.selectedMedia)){
       Row({ space: 6 }) {
         this.navigationTab('进度', 'progress', $r('app.media.nav_ic_check_menu'))
         this.navigationTab('发现', 'discover', $r('app.media.nav_ic_search'))
         this.navigationTab('收藏', 'library', $r('app.media.nav_ic_bookmark'))
-      }.padding({ left: 12, right: 12, top: 4, bottom: 4 }).width('100%')
-        .backgroundColor($r('app.color.showly_surface')) }
+      }.padding({left:8,right:8,top:2,bottom:10}).width('100%')
+        .backgroundColor($r('app.color.showly_surface')).borderRadius(100)
+        .border({width:1,color:$r('app.color.showly_line')}).margin({left:28,right:28,bottom:8}) }
     }.width('100%').height('100%').backgroundColor($r('app.color.showly_background'))
       .enabled(!this.visualFilterKind&&!this.detailListsOpen)
       .bindSheet($$this.ratingSheetOpen,this.ratingSheet(),{height:SheetSize.MEDIUM,showClose:true})

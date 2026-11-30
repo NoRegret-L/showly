@@ -23,17 +23,39 @@ export function historyRange(period:string,now:number):HistoryRange{
   const days=Number(period);return {start:now-days*86400000,end:now};
 }
 export function historyDay(at:number):string{const d=new Date(at);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+export function compareHistory(a:HistoryEpisode,b:HistoryEpisode):number{return b.at-a.at||b.season-a.season||b.number-a.number||a.id-b.id;}
+function mergeHistory(a:HistoryEpisode[],b:HistoryEpisode[]):HistoryEpisode[]{
+  const result:HistoryEpisode[]=[];let i=0,j=0;
+  while(i<a.length&&j<b.length){if(compareHistory(a[i],b[j])<=0){result.push(a[i++]);}else{result.push(b[j++]);}}
+  while(i<a.length){result.push(a[i++]);}while(j<b.length){result.push(b[j++]);}return result;
+}
+function historySlice(rows:HistoryEpisode[],start:number,end:number):HistoryEpisode[]{
+  let lo=0,hi=rows.length;
+  while(lo<hi){const m=Math.floor((lo+hi)/2);if(rows[m].at>end){lo=m+1;}else{hi=m;}}
+  const first=lo;hi=rows.length;
+  while(lo<hi){const m=Math.floor((lo+hi)/2);if(rows[m].at>=start){lo=m+1;}else{hi=m;}}
+  return rows.slice(first,lo);
+}
 interface IndexedShow {source:ProgressSource;key:string;episodes:HistoryEpisode[];}
 export class HistoryOwner {
   private scope:string='';private shows:Map<string,IndexedShow>=new Map<string,IndexedShow>();
   private recomputed:number=0;
   private specialRows:HistoryEpisode[]=[];
-  setSpecials(scope:string,rows:HistoryEpisode[]):void{if(scope!==this.scope){return;}this.specialRows=rows.filter((r:HistoryEpisode)=>r.season===0&&r.at>0);}
-  clear():void{this.scope='';this.shows.clear();this.specialRows=[];this.recomputed=0;}
+  private specialKey:string='';
+  private ordered:HistoryEpisode[]=[];
+  private sortRuns:number=0;
+  sortCount():number{return this.sortRuns;}
+  setSpecials(scope:string,rows:HistoryEpisode[]):void{
+    if(scope!==this.scope){return;}
+    const valid=rows.filter((r:HistoryEpisode)=>r.season===0&&r.at>0),key=JSON.stringify(valid);
+    if(key!==this.specialKey){this.specialKey=key;this.specialRows=valid.sort(compareHistory);this.sortRuns++;}
+  }
+  clear():void{this.scope='';this.shows.clear();this.specialRows=[];this.specialKey='';this.ordered=[];this.recomputed=0;this.sortRuns=0;}
   computations():number{return this.recomputed;}
   update(scope:string,inputs:HistorySource[]):void{
     if(scope!==this.scope){this.clear();this.scope=scope;}
     const seen=new Set<string>();
+    const changed=new Set<string>();const delta:HistoryEpisode[]=[];
     for(const input of inputs){
       const source=input.source;if(!source||source.media.id!==input.media.id||input.media.kind!=='show'){continue;}
       seen.add(input.media.id);
@@ -46,20 +68,15 @@ export class HistoryOwner {
         episodes.push({media:source.media,id:row.episode.id,season:row.episode.season,number:row.episode.number,title:row.episode.title,at:row.watchedAt});
       }
       this.shows.set(input.media.id,{source:source,key:key,episodes:episodes});this.recomputed++;
+      changed.add(input.media.id);for(const ep of episodes){delta.push(ep);}
     }
-    for(const id of this.shows.keys()){if(!seen.has(id)){this.shows.delete(id);}}
+    for(const id of this.shows.keys()){if(!seen.has(id)){this.shows.delete(id);changed.add(id);}}
+    if(changed.size){if(delta.length){delta.sort(compareHistory);this.sortRuns++;}this.ordered=mergeHistory(this.ordered.filter((r:HistoryEpisode)=>!changed.has(r.media.id)),delta);}
   }
   rows(period:string,query:string,now:number,title:(row:HistoryEpisode)=>string,episode:(row:HistoryEpisode)=>string):HistoryEntry[]{
-    const range=historyRange(period,now),result:HistoryEpisode[]=[];
-    for(const show of this.shows.values()){
-      for(const row of show.episodes){
-        if(row.at<range.start||row.at>range.end||row.at>now){continue;}
-        if(query&&!matchesText(query,row.media.title,title(row))&&!matchesText(query,row.title,episode(row))&&!matchesText(query,historyDay(row.at),new Date(row.at).toLocaleString())){continue;}
-        result.push(row);
-      }
-    }
-    for(const row of this.specialRows){if(row.at<range.start||row.at>range.end||row.at>now){continue;}if(query&&!matchesText(query,row.media.title,title(row))&&!matchesText(query,row.title,episode(row))&&!matchesText(query,historyDay(row.at),new Date(row.at).toLocaleString())){continue;}result.push(row);}
-    result.sort((a:HistoryEpisode,b:HistoryEpisode)=>b.at-a.at||b.season-a.season||b.number-a.number||a.id-b.id);
+    const range=historyRange(period,now),end=Math.min(now,range.end);
+    const selected=mergeHistory(historySlice(this.ordered,range.start,end),historySlice(this.specialRows,range.start,end));
+    const result=query?selected.filter((row:HistoryEpisode)=>matchesText(query,row.media.title,title(row))||matchesText(query,row.title,episode(row))||matchesText(query,historyDay(row.at),new Date(row.at).toLocaleString())):selected;
     const entries:HistoryEntry[]=[];let day='';
     for(const row of result){const next=historyDay(row.at);if(next!==day){day=next;entries.push({key:'day:'+day,day:day});}entries.push({key:'episode:'+row.media.id+':'+row.id,day:day,episode:row});}
     return entries;

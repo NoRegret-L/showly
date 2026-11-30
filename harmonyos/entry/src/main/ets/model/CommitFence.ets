@@ -10,6 +10,8 @@ export class CommitFence {
   private global: boolean=false;
   private libraryDirty:Set<string>=new Set<string>();
   private libraryGlobal:boolean=true;
+  private historyDirty:Set<string>=new Set<string>();
+  private historyGlobal:boolean=true;
   begin(): number {
     if (this.writing) { throw new Error('Projection write already in progress'); }
     this.writing=true; return ++this.epoch;
@@ -23,6 +25,8 @@ export class CommitFence {
     } else if (unknown) { this.uncertain++; this.global=true; }
     if ((success && !ids.length) || (!success && unknown)) { this.libraryGlobal=true; this.libraryDirty.clear(); }
     else if (success && !this.libraryGlobal) { for(const id of ids){this.libraryDirty.add(id);} }
+    if ((success && !ids.length) || (!success && unknown)) { this.historyGlobal=true; this.historyDirty.clear(); }
+    else if(success&&!this.historyGlobal){for(const id of ids){this.historyDirty.add(id);}}
     this.writing=false; this.epoch++;
   }
   revision(): number { return this.epoch; }
@@ -36,6 +40,9 @@ export class CommitFence {
   changedIds(): string[] { return Array.from(this.changed); }
   globalChanged(): boolean { return this.global; }
   clearChanges(): void { this.changed.clear(); this.global=false; }
+  historyChangedIds():string[]{return Array.from(this.historyDirty);}
+  historyGlobalChanged():boolean{return this.historyGlobal;}
+  acknowledgeHistory(revision:number):void{if(this.readable(revision)){this.historyDirty.clear();this.historyGlobal=false;}}
   libraryChangedIds():string[]{return Array.from(this.libraryDirty);}
   libraryGlobalChanged():boolean{return this.libraryGlobal;}
   acknowledgeLibrary(revision:number):void{if(this.readable(revision)){this.libraryDirty.clear();this.libraryGlobal=false;}}

@@ -228,6 +228,9 @@ export class EpisodeStore {
   committedProjectionKey(): string { return this.projectionFence.cacheVersion(); }
   projectionChangedIds(): string[] { return this.projectionFence.changedIds(); }
   projectionGlobalChanged(): boolean { return this.projectionFence.globalChanged(); }
+  historyChangedIds():string[]{return this.projectionFence.historyChangedIds();}
+  historyGlobalChanged():boolean{return this.projectionFence.historyGlobalChanged();}
+  acknowledgeHistory(revision:number):void{this.projectionFence.acknowledgeHistory(revision);}
   libraryChangedIds():string[]{return this.projectionFence.libraryChangedIds();}
   libraryGlobalChanged():boolean{return this.projectionFence.libraryGlobalChanged();}
   acknowledgeLibrary(revision:number):void{this.projectionFence.acknowledgeLibrary(revision);}
