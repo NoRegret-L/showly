@@ -74,10 +74,10 @@ jobs:
           if [[ ! -f "$pin" ]]; then exit 0; fi
           mapfile -t lines < "$pin"
           [[ ${#lines[@]} == 2 && "${lines[0]}" =~ ^closure-6\.1\.1\.280-Linux-X64-[a-f0-9]{40}-[0-9]+-[0-9]+$ && "${lines[1]}" =~ ^[a-f0-9]{64}$ ]] || exit 1
-          if bash harmonyos/tools/sdk_probe43_pin.sh; then
-            echo "Probe43 independently pinned proof verified" >> "$GITHUB_STEP_SUMMARY"
+          if bash harmonyos/tools/sdk_probe45_pin.sh; then
+            echo "Probe45 independently pinned proof verified" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::notice::Probe43 proof unavailable; use full independently verified SDK."
+            echo "::notice::Probe45 proof unavailable; use full independently verified SDK."
           fi
       - name: Restore independently pinned SDK candidate
         if: steps.closure-pin.outputs.key != ''
