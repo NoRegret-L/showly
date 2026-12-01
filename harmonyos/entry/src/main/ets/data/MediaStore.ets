@@ -35,6 +35,7 @@ export interface MediaOperationLog {
   createdAt: number;
 }
 
+export interface MembershipRecovery {scope:string;id:string;payload:string;}
 export class MediaStore {
   private db: relationalStore.RdbStore;
   constructor(db: relationalStore.RdbStore) { this.db = db; }
@@ -50,6 +51,7 @@ export class MediaStore {
     await db.executeSql("CREATE TABLE IF NOT EXISTS sync_common_state (account_uuid TEXT NOT NULL, domain TEXT NOT NULL CHECK(domain IN ('movie','watchlist')), payload TEXT NOT NULL, PRIMARY KEY(account_uuid,domain))");
     await db.executeSql('CREATE TABLE IF NOT EXISTS title_quick_consent (slot INTEGER PRIMARY KEY CHECK(slot=1), account_uuid TEXT NOT NULL, client_id TEXT NOT NULL, epoch INTEGER NOT NULL, enabled INTEGER NOT NULL)');
     await db.executeSql("CREATE TABLE IF NOT EXISTS title_intent (seq INTEGER PRIMARY KEY AUTOINCREMENT, account_uuid TEXT NOT NULL, domain TEXT NOT NULL CHECK(domain IN ('movie','watchlist')), media_id TEXT NOT NULL, value TEXT NOT NULL CHECK(value IN ('yes','no')), epoch INTEGER NOT NULL, operation_seq INTEGER NOT NULL, watched_at TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('open','review','settled')), UNIQUE(account_uuid,domain,media_id))");
+    await db.executeSql('CREATE TABLE IF NOT EXISTS membership_recovery (scope TEXT NOT NULL, media_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(scope,media_id))');
     const store = new MediaStore(db);
     const existing = await store.readOptional();
     if (existing !== undefined) { return store; }
@@ -151,7 +153,16 @@ export class MediaStore {
   }
   // Local membership-only transaction. Compare the captured authoritative
   // snapshot before replacing it; no title intent or remote operation is written.
-  async saveLocalMembership(records:MediaRecord[],expected:MediaRecord[]):Promise<MediaRecord[]>{
+  async membershipRecovery(scope:string):Promise<MembershipRecovery[]>{
+    if(!scope){throw new Error('Missing membership recovery scope');}
+    const rows=await this.db.querySql('SELECT media_id,payload FROM membership_recovery WHERE scope=?',[scope]);
+    const result:MembershipRecovery[]=[];
+    try{while(rows.goToNextRow()){result.push({scope:scope,id:rows.getString(0),payload:rows.getString(1)});}return result;}finally{rows.close();}
+  }
+  async finishMembershipRecovery(row:MembershipRecovery):Promise<void>{
+    await this.db.executeSql('DELETE FROM membership_recovery WHERE scope=? AND media_id=? AND payload=?',[row.scope,row.id,row.payload]);
+  }
+  async saveLocalMembership(records:MediaRecord[],expected:MediaRecord[],recovery?:MembershipRecovery):Promise<MediaRecord[]>{
     validateMediaRecords(records);validateMediaRecords(expected);
     const snapshot:MediaSnapshot={schema:2,records:records};const payload=JSON.stringify(snapshot);
     const tx=await this.db.createTransaction();
@@ -161,6 +172,11 @@ export class MediaStore {
       await tx.execute('UPDATE media_snapshot SET payload=? WHERE slot=1',[payload]);
       const rows=await tx.querySql('SELECT payload FROM media_snapshot WHERE slot=1');
       try{if(!rows.goToFirstRow()||rows.getString(0)!==payload){throw new Error('Membership verification failed');}}finally{rows.close();}
+      if(recovery){
+        const target=records.find((r:MediaRecord)=>r.media.id===recovery.id);
+        if(!target||JSON.stringify(target)!==recovery.payload||!recovery.scope){throw new Error('Invalid membership recovery');}
+        await tx.execute('INSERT OR REPLACE INTO membership_recovery(scope,media_id,payload) VALUES(?,?,?)',[recovery.scope,recovery.id,recovery.payload]);
+      }
       await tx.commit();return records;
     }catch(error){try{await tx.rollback();}catch(failure){}throw new Error('Local membership transaction failed');}
   }
@@ -211,7 +227,7 @@ export class MediaStore {
   // Explicit feature action and its authorization provenance commit together.
   // No implicit queue from imports, restore, legacy records or enabling consent.
   async saveTitleEdit(records: MediaRecord[], changes: TitleChange[], uuid: string, clientId: string,
-    watchedAt: string, allowAuto: boolean): Promise<MediaRecord[]> {
+    watchedAt: string, allowAuto: boolean, recovery?:MembershipRecovery, expected?:MediaRecord[]): Promise<MediaRecord[]> {
     if (!uuid || !changes.length || !Number.isFinite(Date.parse(watchedAt))) { throw new Error('Invalid title edit'); }
     validateMediaRecords(records);
     const snapshot:MediaSnapshot={schema:2,records:records};
@@ -223,6 +239,11 @@ export class MediaStore {
     const tx=await this.db.createTransaction();
     let stage='title-intent';
     try {
+      if(recovery){
+        if(recovery.scope!=='account:'+uuid||!expected){throw new Error('Invalid membership scope');}
+        const prior=await tx.querySql('SELECT payload FROM media_snapshot WHERE slot=1');
+        try{if(!prior.goToFirstRow()){throw new Error('Missing media snapshot');}const old=JSON.parse(prior.getString(0)) as MediaSnapshot;if(old.schema!==2||JSON.stringify(old.records)!==JSON.stringify(expected)){throw new Error('Membership snapshot changed');}}finally{prior.close();}
+      }
       const index=new Map<string,MediaRecord>();
       for(const record of records){index.set(record.media.id,record);}
       for (const change of changes) {
@@ -247,6 +268,11 @@ export class MediaStore {
         if(parsed.schema!==2){throw new Error('Unknown media schema');}
         validateMediaRecords(parsed.records);verified=parsed.records;
       }finally{rows.close();}
+      if(recovery){
+        const target=index.get(recovery.id);
+        if(!target||JSON.stringify(target)!==recovery.payload){throw new Error('Invalid membership recovery');}
+        await tx.execute('INSERT OR REPLACE INTO membership_recovery(scope,media_id,payload) VALUES(?,?,?)',[recovery.scope,recovery.id,recovery.payload]);
+      }
       stage='commit';
       await tx.commit();
       return verified;

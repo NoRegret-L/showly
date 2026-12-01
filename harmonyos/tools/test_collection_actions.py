@@ -66,7 +66,8 @@ body=store.split("async saveLocalMembership(",1)[1].split("async titleConsent(",
 assert "createTransaction()" in body and "await tx.commit()" in body and "await tx.rollback()" in body
 assert "title_intent" not in body and "media_operation" not in body and "episode_event" not in body
 assert "JSON.stringify(old.records)!==JSON.stringify(expected)" in body
-assert "this.collectionActions.plan(scope,item" in page and "await store.saveLocalMembership(records,this.mediaRecords)" in page
+assert "this.collectionActions.planIndexed(scope,item" in page and "await store.saveLocalMembership(records,this.mediaRecords,recovery)" in page
+assert "this.collectionActions.receipt(plan)" in page and "this.recoverMembershipPins(item.id)" in page
 assert "取消追剧并保留资料" in page and "historyMembers.has(r.media.id)" in page
 assert "localMemberId" in page and "trySyncLease(this.context().filesDir)" in page
 assert "this.refreshAnnouncements();this.requestPresentation();" in page

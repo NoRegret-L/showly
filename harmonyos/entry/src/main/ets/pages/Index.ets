@@ -78,7 +78,8 @@ import { TitlePresentation, SeasonPresentation, PresentationTask, matchesText } 
 import { Media, CollectionDate, mediaLabel, setWatched } from '../model/Media';
 import { LibraryStore } from '../data/LibraryStore';
 import { MediaStore } from '../data/MediaStore';
-import { CollectionActionOwner, clearMembershipPin } from '../model/CollectionActionOwner';
+import { CollectionRepository } from '../data/CollectionRepository';
+import { MembershipRecovery } from '../data/MediaStore';
 import { TitleConsent, TitleChange, TitleIntent, titleEdit } from '../model/TitleQuickState';
 import { runTitleQuick, reconcileTitleObservation } from '../data/TitleQuickSync';
 import { BackupData, RestorePlan, createBackup, exportBackup, selectBackup, planRestore, restoreBackup } from '../data/LocalBackup';
@@ -4170,7 +4171,7 @@ struct Index {
     }
   }
 
-  private async persistMedia(records: MediaRecord[], changes: TitleChange[] = [],watchTime:number=Date.now(),localMemberId:string=''): Promise<boolean> {
+  private async persistMedia(records: MediaRecord[], changes: TitleChange[] = [],watchTime:number=Date.now(),localMemberId:string='',recovery?:MembershipRecovery): Promise<boolean> {
     if(!validWatchTime(watchTime,Date.now())){return false;}
     const store = this.mediaStore;
     if (!this.ready || this.saving || this.syncBusy || !store || !this.canEditLibrary()) { return false; }
@@ -4199,7 +4200,7 @@ struct Index {
       if (!current()||editVersion!==this.mediaInput.version()) { throw new Error('Session changed'); }
       stage='storage';
       const verified = scoped ? await store.saveTitleEdit(records, changes, uuid, client,
-        new Date(watchTime).toISOString(), this.titleQuickActive()) : localMemberId?await store.saveLocalMembership(records,this.mediaRecords):await store.save(records);
+        new Date(watchTime).toISOString(), this.titleQuickActive(),recovery,recovery?this.mediaRecords:undefined) : localMemberId?await store.saveLocalMembership(records,this.mediaRecords,recovery):await store.save(records);
       committed=true;stage='presentation';
       if(!current()){throw new Error('Session changed');}
       if(!editIds.size||Array.from(editIds).some((id:string)=>!id.startsWith('show:'))){this.invalidateMovieCalendar();}
@@ -4334,28 +4335,55 @@ struct Index {
     } catch (error) { this.setProgressOptionStatus('观看状态已保存，但取消置顶失败，请重试。'); }
   }
 
-  private collectionActions:CollectionActionOwner=new CollectionActionOwner();
+  private collectionActions:CollectionRepository=new CollectionRepository();
   private joinFollowed(item:Media):void{this.changeMembership(item,'follow');}
+  private async recoverMembershipPins(id:string=''):Promise<boolean>{
+    const scope=this.currentProgressScope(),store=this.mediaStore,settings=this.settings,client=this.clientId;
+    if(!scope||!store||!settings||scope!==this.progressFlagScope||!this.canEditLibrary()){return false;}
+    const lease=trySyncLease(this.context().filesDir);if(!lease){return false;}
+    const current=():boolean=>scope===this.currentProgressScope()&&client===this.clientId&&store===this.mediaStore&&scope===this.progressFlagScope&&this.canEditLibrary();
+    try{
+      if(scope.startsWith('account:')&&await this.episodeStore?.boundAccount()!==scope.substring(8)){return false;}
+      if(!current()){return false;}
+      const flags=await this.collectionActions.recoverPins(store,scope,settings.loadProgressFlags(scope),current,async(next:ProgressFlag[])=>{if(!current()){throw new Error('Membership scope expired');}await settings.saveProgressFlags(scope,next);},id);
+      if(!current()){return false;}
+      this.progressFlags=flags;this.refreshAnnouncements();return true;
+    }catch(error){return false;}finally{releaseSyncLease(lease);}
+  }
+  private async reviewMembershipPins():Promise<void>{
+    if(this.syncPageBusy()||!this.pageVisible){return;}
+    this.progressPrefsBusy=true;
+    try{
+      if(await this.recoverMembershipPins()){this.libraryNotice='收藏置顶已重新核对；未重发收藏或Trakt操作。';this.requestPresentation();}
+      else{this.libraryNotice='置顶恢复未完成，请核对账户和同步状态。';}
+    }finally{this.progressPrefsBusy=false;}
+  }
+  private async joinHiddenMembership(item:Media,action:string):Promise<void>{
+    const scope=this.currentProgressScope();
+    if(!scope||!this.isHidden(item)||item.kind!=='show'||!this.ready||!this.canEditLibrary()||this.syncPageBusy()||!this.pageVisible){return;}
+    const unhidden=await this.editHidden(item,true);
+    if(!unhidden||scope!==this.currentProgressScope()||this.isHidden(item)){this.libraryNotice='取消隐藏未完整确认，未继续加入收藏。';return;}
+    if(action==='follow'&&this.isFollowed(item)||action==='queue'&&!!this.detailLibraryRow(item)?.queued){this.libraryStatus='已取消隐藏，原成员关系保留。';return;}
+    await this.changeMembership(item,action);
+  }
   private confirmUnfollow(item:Media):void{
     if(!this.canChangeTitle(item)||!this.isFollowed(item)){return;}
     const scope=this.currentProgressScope(),version=this.mediaInput.version(),slot=this.scrollSlot(),detail=this.detailRevision;
-    try{this.getUIContext().showActionSheet({title:'取消追剧',message:'仅移出本机追剧，保留全部观看历史和分集资料；不会删除 Trakt 历史。',alignment:DialogAlignment.Bottom,autoCancel:true,sheets:[{title:'取消追剧并保留资料',action:()=>{if(scope===this.currentProgressScope()&&version===this.mediaInput.version()&&slot===this.scrollSlot()&&detail===this.detailRevision){this.changeMembership(item,'unfollow');}}}]});}
+    try{this.getUIContext().showActionSheet({title:'取消追剧',message:'仅移出本机追剧，保留全部观看历史和分集资料；不会删除 Trakt 历史。',alignment:DialogAlignment.Bottom,autoCancel:true,sheets:[{title:'取消追剧并保留资料',action:()=>{if(scope===this.currentProgressScope()&&version===this.mediaInput.version()&&slot===this.scrollSlot()&&detail===this.detailRevision){this.changeMembership(item,'unfollow');}}},{title:'取消追剧并释放可重建缓存',action:()=>{if(scope===this.currentProgressScope()&&version===this.mediaInput.version()&&slot===this.scrollSlot()&&detail===this.detailRevision){this.changeMembership(item,'unfollow',true);}}}]});}
     catch(error){this.libraryStatus='无法打开取消追剧确认。';}
   }
-  private async changeMembership(item:Media,action:string):Promise<void>{
+  private async changeMembership(item:Media,action:string,releaseCache:boolean=false):Promise<void>{
     if(!this.canChangeTitle(item)||!this.pageVisible||this.progressPrefsBusy||this.collectionEditBusy){return;}
     const scope=this.currentProgressScope();this.collectionActions.activate(scope);
-    const plan=this.collectionActions.plan(scope,item,this.mediaInput.recordsById().get(item.id),this.detailLibraryRow(item),action);
+    const plan=this.collectionActions.planIndexed(scope,item,this.mediaInput.recordsById(),this.detailLibraryRow(item),action);
     if(!plan){return;}
     this.progressPrefsBusy=true;
     try{
       const records=this.collectionActions.materialize(plan,this.mediaRecords);
-      if(!await this.persistMedia(records,plan.changes,Date.now(),action==='unfollow'?item.id:'')||scope!==this.currentProgressScope()||!this.collectionActions.current(plan)){return;}
-      const flags=clearMembershipPin(this.progressFlags,item.id);
-      if(flags!==this.progressFlags&&scope===this.progressFlagScope&&this.settings){
-        try{await this.settings.saveProgressFlags(scope,flags);if(scope===this.currentProgressScope()){this.progressFlags=flags;}}
-        catch(error){this.libraryNotice='成员关系已保存，但置顶清理失败，请核对。';}
-      }
+      if(!await this.persistMedia(records,plan.changes,Date.now(),item.id,this.collectionActions.receipt(plan))||scope!==this.currentProgressScope()||!this.collectionActions.current(plan)){return;}
+      if(!await this.recoverMembershipPins(item.id)){this.libraryNotice='成员关系已保存；置顶清理待核对，请使用收藏置顶恢复入口。';}
+      if(scope!==this.currentProgressScope()){return;}
+      if(releaseCache){this.episodeStore?.releaseProjectionReadCache();this.historyOwner.clear();this.historyRepository.clear();}
       if(scope!==this.currentProgressScope()){return;}
       this.refreshAnnouncements();this.requestPresentation();
       if(action==='unfollow'){this.libraryStatus='已取消本机追剧，观看历史及分集资料保留；未修改 Trakt。';}
@@ -4442,6 +4470,7 @@ struct Index {
   }
 
   @Builder mediaRecoveryView(){
+    Button('核对收藏置顶恢复').fontSize(12).height(32).enabled(!this.syncPageBusy()&&this.canEditLibrary()).onClick(()=>{this.reviewMembershipPins();})
     MediaRecoveryNotice({ready:this.ready,notice:this.libraryNotice,status:this.libraryStatus,
       recoverable:!!this.mediaStore,available:!this.syncPageBusy()&&this.canEditLibrary(),
       onRecover:()=>{this.recoverLocalMedia();}})
@@ -5206,6 +5235,8 @@ struct Index {
         !isTraktMedia(item) || (kind !== 'pin' && kind !== 'hold') || (item.kind === 'movie' && kind !== 'pin')) { return; }
     this.progressPrefsBusy = true;
     try {
+      if(this.mediaStore&&(await this.mediaStore.membershipRecovery(scope)).some((r:MembershipRecovery)=>r.id===id)){this.setProgressOptionStatus('此影视存在待恢复的收藏置顶，请先核对收藏置顶恢复。');return;}
+      if(scope!==this.currentProgressScope()){return;}
       const flags = toggleProgressFlag(this.progressFlags, id, kind);
       await settings.saveProgressFlags(scope, flags);
       if (this.currentProgressScope() !== scope) { return; }
@@ -5885,6 +5916,10 @@ struct Index {
               }
               Button(this.detailLibraryRow(item)?.queued?'移出待看':'加入待看').fontSize(12).height(36).enabled(this.canChangeTitle(item)).onClick(()=>{this.changeMediaIntent(item,'watchlist',this.detailLibraryRow(item)?.queued?'no':'yes');})
             }
+            if(this.isHidden(item)&&item.kind==='show'){
+              Button('取消隐藏并加入追剧').fontSize(12).height(36).enabled(this.ready&&this.canEditLibrary()&&!this.syncPageBusy()).onClick(()=>{this.joinHiddenMembership(item,'follow');})
+              Button('取消隐藏并加入待看').fontSize(12).height(36).enabled(this.ready&&this.canEditLibrary()&&!this.syncPageBusy()).onClick(()=>{this.joinHiddenMembership(item,'queue');})
+            }
             if (!this.isHidden(item)) {
             Button(this.progressFlag(item)?.pinned ? '取消置顶' : '置顶').fontSize(12).height(36).margin({right:4,bottom:4})
               .enabled(this.canEditLibrary() && !this.progressPrefsBusy && !!this.progressFlagScope && !this.localBusy && !this.cloudBusy && !this.syncBusy)
@@ -6560,12 +6595,12 @@ struct Index {
       this.refreshAnnouncements();
     } catch (error) { this.collectionRuleStatus = '隐藏及添加记录读取失败；未覆盖原记录。'; }
   }
-  private async editHidden(media: Media): Promise<void> {
+  private async editHidden(media: Media, preserveScroll:boolean=false): Promise<boolean> {
     const scope = this.currentProgressScope();
     const settings = this.settings;
     if (!settings || !scope || scope !== this.collectionScope || !this.canEditLibrary() || !this.pageVisible || this.manualRunning ||
         this.collectionEditBusy || this.progressPrefsBusy || this.saving || this.syncBusy || this.localBusy ||
-        this.cloudBusy || this.authBusy || this.setupBusy || this.backupBusy || !isTraktMedia(media)) { return; }
+        this.cloudBusy || this.authBusy || this.setupBusy || this.backupBusy || !isTraktMedia(media)) { return false; }
     const hidden = !this.isHidden(media);
     this.collectionEditBusy = true;
     this.progressPrefsBusy = true;
@@ -6576,7 +6611,7 @@ struct Index {
         await archive.stageLocal(scope,media.id,hidden,()=>scope===this.currentProgressScope()&&this.canEditLibrary()&&this.pageVisible&&!this.manualRunning);
       }
       await settings.saveCollectionState(scope, next);
-      if (scope !== this.currentProgressScope()) { return; }
+      if (scope !== this.currentProgressScope()) { return false; }
       this.collectionState = next;
       if (hidden && this.progressFlagScope === scope && this.progressFlag(media)?.pinned) {
         const flags = this.progressFlags.map((flag: ProgressFlag): ProgressFlag =>
@@ -6586,10 +6621,10 @@ struct Index {
         if (scope === this.currentProgressScope()) { this.progressFlags = flags; }
       }
       this.collectionRuleStatus = hidden ? '已在本机隐藏；手动导出时核对，不删除观看记录。' : '已取消本机隐藏；手动导出仅核对明确的云端隐藏记录。';
-      this.nextPage = 1; this.movieProgressPage = 1; this.calendarPage = 1;
-      this.resetCollection();
+      if(!preserveScroll){this.nextPage = 1; this.movieProgressPage = 1; this.calendarPage = 1;this.resetCollection();}
       this.onCollectionStateChanged();
-    } catch (error) { this.collectionRuleStatus = '隐藏或置顶设置未全部保存，请核对。'; }
+      return true;
+    } catch (error) { this.collectionRuleStatus = '隐藏或置顶设置未全部保存，请核对。';return false; }
     finally { this.collectionEditBusy = false; this.progressPrefsBusy = false; this.reloadProgressFlags(); }
   }
   private indexedLibraryRows(ids:string[]):PersonalLibraryRow[]{
