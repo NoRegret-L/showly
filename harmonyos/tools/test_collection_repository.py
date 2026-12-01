@@ -22,7 +22,7 @@ export class MediaStore {
   }
 }
 """,encoding="utf-8")
-    subprocess.run(["tsc","--strict","--target","ES2020","--module","commonjs","data/CollectionRepository.ts"],cwd=work,check=True)
+    subprocess.run(["tsc","--strict","--target","ES2020","--module","commonjs","data/CollectionRepository.ts","model/MediaInputVersion.ts"],cwd=work,check=True)
     (work/"test.cjs").write_text("""
 const a=require('node:assert/strict');
 const {CollectionRepository}=require('./data/CollectionRepository');
@@ -50,7 +50,7 @@ for(const n of [393,10000]){
    const version=input.version();
    a(input.replaceVerifiedEdit(version,submitted,verified,[key]));
    a.equal(input.serializedRecords(),1);
-   a.strictEqual(submitted[id%n],other);
+   a.strictEqual(submitted[id%n],records[id%n]);
    const receipt=repo.receipt(plan);a.equal(receipt.id,key);
    store.records=verified;store.pending=[receipt,{...receipt,scope:'account:B'}];
    let flags=[{id:key,pinned:true,held:false},{id:other.media.id,pinned:true,held:true}];
@@ -83,9 +83,6 @@ for(const n of [393,10000]){
 console.log('Build122: 393/10000 x 200 collection repository indexed lookup, per-record signature, membership, scoped pin recovery, fault retry and stale receipt passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
 """,encoding="utf-8")
-    # Fix the unchanged neighbor reference for each phase, as readback creates a new array.
-    s=(work/"test.cjs").read_text().replace("a.strictEqual(submitted[id%n],other);","a.strictEqual(submitted[id%n],records[id%n]);")
-    (work/"test.cjs").write_text(s)
     subprocess.run(["node","test.cjs"],cwd=work,check=True)
 # Native transaction SQL shape and rollback semantics: no journal/history mutation.
 db=sqlite3.connect(":memory:")
